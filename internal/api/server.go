@@ -52,6 +52,9 @@ func New(inv *inventory.Service, a *auth.Auth, static fs.FS) http.Handler {
 			r.Delete("/dns/links/{id}", s.forgetLink)
 			r.Get("/changelog", s.changelog)
 		})
+		r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusMethodNotAllowed, errorBody{Error: "method not allowed"})
+		})
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, errorBody{Error: "no such API endpoint"})
 		})

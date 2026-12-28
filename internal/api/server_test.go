@@ -227,3 +227,20 @@ func TestScanUnavailableIs503(t *testing.T) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestNoDirectoryListingAndMethodNotAllowed(t *testing.T) {
+	ts := newTestServer(t)
+	for _, p := range []string{"/assets/", "/assets", "/index.html", "/"} {
+		rec := ts.do(t, "GET", p, "", nil)
+		if rec.Code != 200 || rec.Body.String() != "<html>app</html>" {
+			t.Errorf("%s: %d %q", p, rec.Code, rec.Body)
+		}
+	}
+	if rec := ts.do(t, "GET", "/assets/app.js", "", nil); rec.Body.String() != "console.log(1)" {
+		t.Errorf("asset: %q", rec.Body)
+	}
+	rec := ts.do(t, "PATCH", "/api/login", `{}`, nil)
+	if rec.Code != 405 || !strings.Contains(rec.Body.String(), `"error":"method not allowed"`) {
+		t.Errorf("405: %d %s", rec.Code, rec.Body)
+	}
+}

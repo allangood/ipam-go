@@ -7,9 +7,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -77,8 +79,10 @@ func run() error {
 		return err
 	}
 
-	go inv.RunScheduler(ctx, cfg.ScanInterval)
-	go func() {
+	var wg sync.WaitGroup
+	defer wg.Wait() // background goroutines finish before the deferred st.Close runs
+	wg.Go(func() { inv.RunScheduler(ctx, cfg.ScanInterval) })
+	wg.Go(func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
@@ -91,18 +95,31 @@ func run() error {
 				}
 			}
 		}
-	}()
+	})
 
 	srv := &http.Server{Addr: cfg.Listen, Handler: api.New(inv, a, static), ReadHeaderTimeout: 10 * time.Second}
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		srv.Shutdown(shutdownCtx)
 	}()
-	slog.Info("listening", "addr", cfg.Listen, "kea", cfg.KeaURL, "adguard", cfg.AdGuardURL)
+	slog.Info("listening", "addr", cfg.Listen, "kea", hostOf(cfg.KeaURL), "adguard", hostOf(cfg.AdGuardURL))
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		stop() // let the shutdown goroutine and background work finish
+		<-shutdownDone
 		return err
 	}
+	<-shutdownDone // Shutdown has drained in-flight requests
 	return nil
+}
+
+// hostOf returns only the host:port of a URL, so nothing sensitive reaches the log.
+func hostOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil {
+		return u.Host
+	}
+	return ""
 }

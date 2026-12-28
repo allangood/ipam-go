@@ -58,7 +58,10 @@ func Load(getenv func(string) string) (Config, error) {
 	for _, u := range []struct{ name, val string }{{"KEA_URL", c.KeaURL}, {"ADGUARD_URL", c.AdGuardURL}} {
 		p, err := url.Parse(u.val)
 		if err != nil || (p.Scheme != "http" && p.Scheme != "https") || p.Host == "" {
-			return Config{}, fmt.Errorf("%s must be a URL like http://192.168.1.10:8000, got %q", u.name, u.val)
+			return Config{}, fmt.Errorf("%s must be a URL like http://192.168.1.10:8000", u.name)
+		}
+		if p.User != nil {
+			return Config{}, fmt.Errorf("%s must not contain a username or password (use the separate user and password variables)", u.name)
 		}
 	}
 	if c.KeaService != "" && c.KeaService != "dhcp4" {

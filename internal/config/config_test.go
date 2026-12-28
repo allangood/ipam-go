@@ -79,3 +79,14 @@ func TestLoadOverrides(t *testing.T) {
 		t.Fatalf("overrides not applied: %+v", c)
 	}
 }
+
+func TestURLErrorsDoNotEchoValues(t *testing.T) {
+	_, err := Load(env(map[string]string{"KEA_URL": "http://ipam:hunter2@192.168.1.10:8000"}))
+	if err == nil || !strings.Contains(err.Error(), "KEA_URL") || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("userinfo URL: %v", err)
+	}
+	_, err = Load(env(map[string]string{"ADGUARD_URL": "ftp://secretvalue"}))
+	if err == nil || !strings.Contains(err.Error(), "ADGUARD_URL") || strings.Contains(err.Error(), "secretvalue") {
+		t.Fatalf("bad URL: %v", err)
+	}
+}
