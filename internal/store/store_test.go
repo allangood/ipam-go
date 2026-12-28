@@ -38,8 +38,15 @@ func TestReopenKeepsDataAndSkipsMigrations(t *testing.T) {
 	}
 	defer st2.Close()
 	subs, err := st2.ListSubnets(ctx)
-	if err != nil || len(subs) != 1 {
+	if err != nil || len(subs) != 1 || subs[0].CIDR != "192.168.1.0/24" {
 		t.Fatalf("got %v, %v", subs, err)
+	}
+	var version int
+	if err := st2.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != len(migrations) {
+		t.Fatalf("user_version = %d, want %d", version, len(migrations))
 	}
 }
 
@@ -110,7 +117,9 @@ func TestSetHostNote(t *testing.T) {
 	st := newTestStore(t)
 	sub, _ := st.CreateSubnet(ctx, Subnet{CIDR: "192.168.1.0/24"})
 	t1 := time.Date(2026, 12, 28, 10, 0, 0, 0, time.UTC)
-	st.RecordScan(ctx, sub.ID, t1, map[string]float64{"192.168.1.10": 1})
+	if err := st.RecordScan(ctx, sub.ID, t1, map[string]float64{"192.168.1.10": 1}); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.SetHostNote(ctx, "192.168.1.10", sub.ID, "nas", "in the closet"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +142,12 @@ func TestSetHostNote(t *testing.T) {
 func TestDeleteSubnetRemovesHostsAndRuns(t *testing.T) {
 	st := newTestStore(t)
 	sub, _ := st.CreateSubnet(ctx, Subnet{CIDR: "192.168.1.0/24"})
-	st.RecordScan(ctx, sub.ID, time.Now(), map[string]float64{"192.168.1.10": 1})
-	st.StartScanRun(ctx, sub.ID, "manual", time.Now())
+	if err := st.RecordScan(ctx, sub.ID, time.Now(), map[string]float64{"192.168.1.10": 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.StartScanRun(ctx, sub.ID, "manual", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if err := st.DeleteSubnet(ctx, sub.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +176,13 @@ func TestScanRuns(t *testing.T) {
 	if err != nil || run.AliveCount != 7 || run.Trigger != "manual" || run.FinishedAt == nil || !run.StartedAt.Equal(t1) {
 		t.Fatalf("run: %+v, %v", run, err)
 	}
-	id2, _ := st.StartScanRun(ctx, sub.ID, "scheduled", t1.Add(time.Minute))
-	st.FinishScanRun(ctx, id2, t1.Add(time.Minute), 0, "boom")
+	id2, err := st.StartScanRun(ctx, sub.ID, "scheduled", t1.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.FinishScanRun(ctx, id2, t1.Add(time.Minute), 0, "boom"); err != nil {
+		t.Fatal(err)
+	}
 	last, _ := st.LastScanRun(ctx, sub.ID)
 	if last.ID != id2 || last.Error != "boom" {
 		t.Fatalf("last: %+v", last)
@@ -198,7 +216,9 @@ func TestDNSLinks(t *testing.T) {
 	if err := st.DeleteDNSLink(ctx, 1, "aa:bb:cc:dd:ee:ff"); err != nil {
 		t.Fatalf("deleting a missing link must not fail: %v", err)
 	}
-	st.UpsertDNSLink(ctx, l)
+	if err := st.UpsertDNSLink(ctx, l); err != nil {
+		t.Fatal(err)
+	}
 	all, _ = st.ListDNSLinks(ctx)
 	if err := st.DeleteDNSLinkByID(ctx, all[0].ID); err != nil {
 		t.Fatal(err)
@@ -244,8 +264,29 @@ func TestSessions(t *testing.T) {
 	if ok, _ := st.SessionValid(ctx, "h1", now); ok {
 		t.Fatal("deleted session still valid")
 	}
-	st.CreateSession(ctx, "h2", now.Add(-time.Minute))
+	if err := st.CreateSession(ctx, "h2", now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateSession(ctx, "h3", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	count := func(hash string) int {
+		var n int
+		if err := st.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE token_hash = ?", hash).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if count("h2") != 1 {
+		t.Fatal("expired session should exist before purge")
+	}
 	if err := st.PurgeExpiredSessions(ctx, now); err != nil {
 		t.Fatal(err)
+	}
+	if count("h2") != 0 {
+		t.Fatal("expired session not purged")
+	}
+	if count("h3") != 1 {
+		t.Fatal("valid session was purged")
 	}
 }
