@@ -19,7 +19,7 @@ func (s *Service) backupKeaConfig(ctx context.Context) error {
 		return err
 	}
 	name := s.now().UTC().Format("20060102T150405.000000000Z") + ".json"
-	if err := os.WriteFile(filepath.Join(s.backupDir, name), cfg, 0o640); err != nil {
+	if err := os.WriteFile(filepath.Join(s.backupDir, name), cfg, 0o600); err != nil {
 		return err
 	}
 	entries, err := os.ReadDir(s.backupDir)

@@ -3,8 +3,8 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -121,10 +121,17 @@ func TestSweepRejectsLargeAndIPv6(t *testing.T) {
 	}
 }
 
-func TestSweepPingErrorAbortsScan(t *testing.T) {
-	p := &fakePinger{err: errors.New("socket: operation not permitted")}
+func TestSweepAllHostsErrorFailsRun(t *testing.T) {
+	p := &fakePinger{err: errors.New("send: network is unreachable")}
 	if _, err := New(p).Sweep(context.Background(), netip.MustParsePrefix("10.0.0.0/29")); err == nil {
-		t.Fatal("expected error")
+		t.Fatal("expected error when every host errored")
+	}
+}
+
+func TestSweepSetupErrorAborts(t *testing.T) {
+	p := &fakePinger{err: fmt.Errorf("%w: socket: operation not permitted", ErrSetup)}
+	if _, err := New(p).Sweep(context.Background(), netip.MustParsePrefix("10.0.0.0/24")); !errors.Is(err, ErrSetup) {
+		t.Fatalf("want ErrSetup, got %v", err)
 	}
 }
 
@@ -138,6 +145,7 @@ func TestSweepCancelled(t *testing.T) {
 
 type errAtPinger struct {
 	failIP     string
+	aliveIP    string
 	errored    atomic.Bool
 	afterError atomic.Int32
 }
@@ -149,20 +157,18 @@ func (e *errAtPinger) Ping(ctx context.Context, ip netip.Addr, timeout time.Dura
 	time.Sleep(time.Millisecond)
 	if ip.String() == e.failIP {
 		e.errored.Store(true)
-		return 0, false, errors.New("socket: operation not permitted")
+		return 0, false, errors.New("send: operation not permitted")
 	}
-	return 0, false, nil
+	return 0, ip.String() == e.aliveIP, nil
 }
 
-func TestSweepPingErrorStopsDispatch(t *testing.T) {
-	p := &errAtPinger{failIP: "10.0.0.2"}
-	s := New(p)
-	s.Concurrency = 2
-	_, err := s.Sweep(context.Background(), netip.MustParsePrefix("10.0.0.0/24"))
-	if err == nil || !strings.Contains(err.Error(), "operation not permitted") {
-		t.Fatalf("want the ping error, got %v", err)
+func TestSweepOneHostErrorStillCompletes(t *testing.T) {
+	p := &errAtPinger{failIP: "10.0.0.2", aliveIP: "10.0.0.3"}
+	res, err := New(p).Sweep(context.Background(), netip.MustParsePrefix("10.0.0.0/29"))
+	if err != nil {
+		t.Fatalf("one failing host must not abort the sweep: %v", err)
 	}
-	if n := p.afterError.Load(); n > 2 {
-		t.Fatalf("%d pings started after the error, want <= Concurrency (2)", n)
+	if len(res) != 1 || res[0].IP.String() != "10.0.0.3" {
+		t.Fatalf("want only 10.0.0.3 alive, got %+v", res)
 	}
 }

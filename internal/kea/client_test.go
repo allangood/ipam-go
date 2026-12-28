@@ -244,7 +244,7 @@ func TestSubnets(t *testing.T) {
 		"subnet4": [
 			{ "id": 1, "subnet": "10.89.0.0/24", "pools": [ { "pool": "10.89.0.100-10.89.0.200" }, { "pool": "10.89.0.210 - 10.89.0.220" } ] },
 			{ "id": 2, "subnet": "10.89.1.0/24" } ],
-		"shared-networks": [ { "name": "x", "subnet4": [ { "id": 3, "subnet": "10.89.2.0/24", "pools": [ { "pool": "10.89.2.128/25" } ] } ] } ] } }, "result": 0 } ]`))
+		"shared-networks": [ { "name": "x", "subnet4": [ { "id": 3, "subnet": "10.89.2.0/24", "pools": [ { "pool": "10.89.2.128/25" }, { "pool": "10.90.0.0/16" } ] } ] } ] } }, "result": 0 } ]`))
 	subs, err := c.Subnets(ctx)
 	if err != nil || len(subs) != 3 {
 		t.Fatalf("got %+v, %v", subs, err)
@@ -259,6 +259,10 @@ func TestSubnets(t *testing.T) {
 	cidrPool := subs[2].Pools[0]
 	if cidrPool.Start.String() != "10.89.2.128" || cidrPool.End.String() != "10.89.2.255" {
 		t.Fatalf("cidr pool: %+v", cidrPool)
+	}
+	big := subs[2].Pools[1]
+	if big.Start.String() != "10.90.0.0" || big.End.String() != "10.90.255.255" {
+		t.Fatalf("/16 pool: %+v", big)
 	}
 	if !cidrPool.Contains(netip.MustParseAddr("10.89.2.200")) || cidrPool.Contains(netip.MustParseAddr("10.89.2.1")) {
 		t.Fatal("Contains wrong")

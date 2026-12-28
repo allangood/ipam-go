@@ -23,10 +23,12 @@ interface Props {
   entry: IPEntry | null;
   subnet: Subnet;
   domain: string;
+  keaError?: string;
+  dnsError?: string;
   onClose: () => void;
 }
 
-export function HostPanel({ entry, subnet, domain, onClose }: Props) {
+export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }: Props) {
   const qc = useQueryClient();
   const keaSubnets = useKeaSubnets();
   const [reserveOpen, setReserveOpen] = useState(false);
@@ -67,11 +69,15 @@ export function HostPanel({ entry, subnet, domain, onClose }: Props) {
           (subnet.keaSubnetId === null ? (
             <Alert color="gray">Link this subnet to a Kea subnet on the Subnets page to make reservations here.</Alert>
           ) : (
-            <Button onClick={() => setReserveOpen(true)}>
-              {entry.status === "dhcp" ? "Convert to reserved" : "Add reservation"}
-            </Button>
+            <>
+              <Button onClick={() => setReserveOpen(true)} disabled={!!keaError}>
+                {entry.status === "dhcp" ? "Convert to reserved" : "Add reservation"}
+              </Button>
+              {keaError && <Text size="xs" c="dimmed">Unavailable while Kea can't be reached: {keaError}</Text>}
+            </>
           ))}
-        <Button variant="light" onClick={() => setDnsOpen(true)}>Add DNS name</Button>
+        <Button variant="light" onClick={() => setDnsOpen(true)} disabled={!!dnsError}>Add DNS name</Button>
+        {dnsError && <Text size="xs" c="dimmed">Unavailable while AdGuard can't be reached: {dnsError}</Text>}
 
         <TextInput label="Label" value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
         <Textarea label="Note" autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)} />

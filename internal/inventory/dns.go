@@ -194,7 +194,7 @@ func (s *Service) UpdateDNS(ctx context.Context, old adguard.Rewrite, in Rewrite
 	if link != nil {
 		link.DNSName, link.IP = rw.Domain, rw.Answer
 		if err := s.st.UpsertDNSLink(ctx, *link); err != nil {
-			return v, err
+			return v, &StepError{Step: "save DNS link", Err: fmt.Errorf("the DNS rewrite was changed in AdGuard, but saving its link failed: %w", err)}
 		}
 		v.Link = link
 	}
@@ -222,7 +222,9 @@ func (s *Service) DeleteDNS(ctx context.Context, r adguard.Rewrite) error {
 		return &StepError{Step: "delete DNS rewrite", Err: err}
 	}
 	if link != nil {
-		return s.st.DeleteDNSLinkByID(ctx, link.ID)
+		if err := s.st.DeleteDNSLinkByID(ctx, link.ID); err != nil {
+			return &StepError{Step: "remove DNS link", Err: fmt.Errorf("the DNS rewrite was deleted in AdGuard, but removing its link failed: %w", err)}
+		}
 	}
 	return nil
 }

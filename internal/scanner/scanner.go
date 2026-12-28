@@ -16,8 +16,13 @@ const MinPrefixBits = 22
 
 var ErrTooLarge = errors.New("subnet too large to scan: the maximum is /22 (1024 addresses)")
 
-// Pinger sends one echo request. ok=false with err=nil means no reply. err means
-// the ping could not be sent at all, which aborts the sweep.
+// ErrSetup marks a ping error that would hit every host (the pinger or its socket could
+// not be created). A Pinger wraps such errors with it; Sweep then aborts at once.
+var ErrSetup = errors.New("ping setup failed")
+
+// Pinger sends one echo request. ok=false with err=nil means no reply. Any other err is
+// a failure for this host only (counted as no reply), unless it wraps ErrSetup, which
+// aborts the sweep.
 type Pinger interface {
 	Ping(ctx context.Context, ip netip.Addr, timeout time.Duration) (rtt time.Duration, ok bool, err error)
 }
@@ -80,11 +85,14 @@ func (s *Scanner) Sweep(ctx context.Context, p netip.Prefix) ([]Result, error) {
 	var (
 		mu       sync.Mutex
 		results  []Result
-		firstErr error
+		firstErr error // first setup error, or first per-host error
+		setupErr bool
+		errCount int
 		wg       sync.WaitGroup
 	)
 	sem := make(chan struct{}, max(1, s.Concurrency))
-	for _, a := range Addresses(p) {
+	addrs := Addresses(p)
+	for _, a := range addrs {
 		if wctx.Err() != nil {
 			break
 		}
@@ -97,12 +105,16 @@ func (s *Scanner) Sweep(ctx context.Context, p netip.Prefix) ([]Result, error) {
 				rtt, ok, err := s.pinger.Ping(wctx, a, s.Timeout)
 				if err != nil {
 					mu.Lock()
-					if firstErr == nil {
+					if firstErr == nil || (errors.Is(err, ErrSetup) && !setupErr) {
 						firstErr = err
+					}
+					if errors.Is(err, ErrSetup) {
+						setupErr = true
 						cancel()
 					}
+					errCount++
 					mu.Unlock()
-					return
+					return // this host counts as no reply
 				}
 				if ok {
 					mu.Lock()
@@ -117,8 +129,8 @@ func (s *Scanner) Sweep(ctx context.Context, p netip.Prefix) ([]Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if firstErr != nil {
-		return nil, fmt.Errorf("ping: %w", firstErr)
+	if firstErr != nil && (setupErr || (errCount == len(addrs) && len(addrs) > 0)) {
+		return nil, fmt.Errorf("ping: %w", firstErr) // systematic failure: do not report every host as offline
 	}
 	slices.SortFunc(results, func(x, y Result) int { return x.IP.Compare(y.IP) })
 	return results, nil

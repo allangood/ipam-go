@@ -3,6 +3,8 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/netip"
 	"time"
 
@@ -16,7 +18,7 @@ type ProBingPinger struct{ privileged bool }
 func (p ProBingPinger) Ping(ctx context.Context, ip netip.Addr, timeout time.Duration) (time.Duration, bool, error) {
 	pg, err := probing.NewPinger(ip.String())
 	if err != nil {
-		return 0, false, err
+		return 0, false, fmt.Errorf("%w: %v", ErrSetup, err)
 	}
 	pg.SetPrivileged(p.privileged)
 	pg.Count = 1
@@ -24,6 +26,10 @@ func (p ProBingPinger) Ping(ctx context.Context, ip netip.Addr, timeout time.Dur
 	if err := pg.RunWithContext(ctx); err != nil {
 		if ctx.Err() != nil {
 			return 0, false, ctx.Err()
+		}
+		var oe *net.OpError
+		if errors.As(err, &oe) && oe.Op == "listen" {
+			return 0, false, fmt.Errorf("%w: %v", ErrSetup, err) // socket creation fails for every host
 		}
 		return 0, false, err
 	}

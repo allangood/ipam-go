@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Notifications } from "@mantine/notifications";
 import { renderWithProviders } from "../test/render";
 import { ReservationForm } from "./ReservationForm";
 import type { KeaSubnet, Reservation } from "../api/types";
@@ -109,4 +110,42 @@ test("edit mode: MAC fixed, PUT with expected values, offers to move the DNS nam
   expect(calls[0].body).toEqual({
     expectedIpAddress: "192.168.1.50", expectedHostname: "nas", ipAddress: "192.168.1.51", hostname: "nas", updateDns: true, confirm: false,
   });
+});
+
+test("edit mode: hostname-only change sends updateDns false (checkbox hidden)", async () => {
+  const calls = mockFetch([{ status: 200, body: { reservation: {} } }]);
+  const edit: Reservation = {
+    subnetId: 1, hwAddress: "aa:bb:cc:dd:ee:01", ipAddress: "192.168.1.50", hostname: "nas",
+    identifierType: "hw-address", identifier: "aa:bb:cc:dd:ee:01", readOnly: false, dnsName: "nas.lan", dnsLinkBroken: false,
+  };
+  const onDone = vi.fn();
+  renderWithProviders(<ReservationForm keaSubnets={subnets} domain="lan" edit={edit} onDone={onDone} onCancel={() => {}} />);
+  await userEvent.type(screen.getByLabelText(/Hostname/), "2");
+  expect(screen.queryByLabelText(/Also point/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect((calls[0].body as { updateDns: boolean }).updateDns).toBe(false);
+});
+
+test("create with a failed DNS name offers a retry that posts the name the user typed", async () => {
+  const calls = mockFetch([
+    { status: 200, body: { reservation: { subnetId: 1, hwAddress: "aa:bb:cc:00:01:51", ipAddress: "192.168.1.151" }, dnsError: "adguard down" } },
+    { status: 200, body: { reservation: {} } },
+  ]);
+  const onDone = vi.fn();
+  renderWithProviders(
+    <>
+      <Notifications />
+      <ReservationForm keaSubnets={subnets} domain="lan" initial={fromLease} onDone={onDone} onCancel={() => {}} />
+    </>,
+  );
+  await userEvent.clear(screen.getByLabelText(/DNS name/));
+  await userEvent.type(screen.getByLabelText(/DNS name/), "tv-custom.lan");
+  await userEvent.click(screen.getByRole("button", { name: "Reserve" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  await userEvent.click(await screen.findByRole("button", { name: /Retry DNS name tv-custom.lan/ }));
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1].url).toBe("/api/reservations/1/aa%3Abb%3Acc%3A00%3A01%3A51/dns");
+  expect(calls[1].method).toBe("POST");
+  expect(calls[1].body).toEqual({ dnsName: "tv-custom.lan" });
 });

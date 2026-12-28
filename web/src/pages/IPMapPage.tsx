@@ -99,7 +99,7 @@ export function IPMapPage({ domain }: { domain: string }) {
       ) : (
         <IPTable entries={entries} onSelect={(e) => setSelectedIp(e.ip)} />
       )}
-      {m && <HostPanel entry={selected} subnet={m.subnet} domain={domain} onClose={() => setSelectedIp(null)} />}
+      {m && <HostPanel entry={selected} subnet={m.subnet} domain={domain} keaError={m.keaError} dnsError={m.dnsError} onClose={() => setSelectedIp(null)} />}
     </Stack>
   );
 }

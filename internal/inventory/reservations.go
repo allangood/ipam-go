@@ -192,6 +192,11 @@ func (s *Service) ListLeases(ctx context.Context) ([]LeaseView, error) {
 
 func withRollback(err, rbErr error) error {
 	if rbErr == nil {
+		var ke *kea.Error
+		if !errors.As(err, &ke) || ke.Result != 1 {
+			// timeout or transport error: Kea may have completed the write
+			return fmt.Errorf("%w (the change was undone in Kea's memory, but Kea may still have written the change: check kea-dhcp4.conf)", err)
+		}
 		return fmt.Errorf("%w (the change was undone in Kea's memory)", err)
 	}
 	return fmt.Errorf("%w; undoing the change also failed: %v. Kea's memory and its config file now differ: check Kea", err, rbErr)
@@ -398,22 +403,55 @@ func (s *Service) UpdateReservation(ctx context.Context, subnetID int64, hwIn st
 	}
 	if link != nil {
 		v.DNSName = link.DNSName
-		if u.UpdateDNS && link.IP != updated.IPAddress {
-			oldRW := adguard.Rewrite{Domain: link.DNSName, Answer: link.IP}
-			newRW := adguard.Rewrite{Domain: link.DNSName, Answer: updated.IPAddress}
-			err := s.dns.UpdateRewrite(ctx, oldRW, newRW)
-			s.logChange(ctx, "adguard.rewrite-update", link.DNSName, map[string]any{"old": oldRW, "new": newRW}, err)
-			if err != nil {
+		// Only move the rewrite when this request changes the IP: a stale link from an earlier
+		// "don't move" edit must not make a hostname-only edit move the DNS name.
+		if u.UpdateDNS && cur.IPAddress != updated.IPAddress && link.IP != updated.IPAddress {
+			if err := s.moveRewrite(ctx, link, updated.IPAddress); err != nil {
 				res.DNSError = err.Error()
-			} else {
-				link.IP = updated.IPAddress
-				if err := s.st.UpsertDNSLink(ctx, *link); err != nil {
-					res.DNSError = fmt.Sprintf("the DNS name was moved, but saving its link failed: %v", err)
-				}
 			}
 		}
 	}
 	return res, nil
+}
+
+// moveRewrite points a linked name at newIP. If name->newIP already exists the old rewrite is
+// deleted instead (AdGuard would accept an exact duplicate). The AdGuard enabled flag is kept.
+func (s *Service) moveRewrite(ctx context.Context, link *store.DNSLink, newIP string) error {
+	oldRW := adguard.Rewrite{Domain: link.DNSName, Answer: link.IP}
+	newRW := adguard.Rewrite{Domain: link.DNSName, Answer: newIP}
+	existing, err := s.dns.ListRewrites(ctx)
+	if err != nil {
+		return unavailable("AdGuard", err)
+	}
+	var cur *adguard.Rewrite
+	dup := false
+	for i := range existing {
+		switch {
+		case sameRewrite(existing[i], newRW):
+			dup = true
+		case sameRewrite(existing[i], oldRW) && cur == nil:
+			cur = &existing[i]
+		}
+	}
+	if cur != nil {
+		oldRW = *cur
+		newRW.Enabled = cur.Enabled
+	}
+	if dup {
+		err = s.dns.DeleteRewrite(ctx, oldRW)
+		s.logChange(ctx, "adguard.rewrite-delete", link.DNSName, map[string]any{"old": oldRW, "reason": "target rewrite already exists"}, err)
+	} else {
+		err = s.dns.UpdateRewrite(ctx, oldRW, newRW)
+		s.logChange(ctx, "adguard.rewrite-update", link.DNSName, map[string]any{"old": oldRW, "new": newRW}, err)
+	}
+	if err != nil {
+		return err
+	}
+	link.IP = newIP
+	if err := s.st.UpsertDNSLink(ctx, *link); err != nil {
+		return fmt.Errorf("the DNS name was moved, but saving its link failed: %v", err)
+	}
+	return nil
 }
 
 // DeleteReservation removes a reservation and, if asked, its linked DNS name.

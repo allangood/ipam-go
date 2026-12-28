@@ -29,6 +29,9 @@ func TestBackupsArePrunedToKeep(t *testing.T) {
 	if err != nil || string(b) != e.kea.config {
 		t.Fatalf("newest backup %s: %q, %v", newest, b, err)
 	}
+	if fi, _ := os.Stat(filepath.Join(e.backupDir, newest)); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("backup mode %v, want 0600 (config-get can contain passwords)", fi.Mode().Perm())
+	}
 }
 
 func TestBackupFailsWhenKeaFails(t *testing.T) {

@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Alert, Button, Checkbox, Group, Select, Stack, TextInput } from "@mantine/core";
+import { Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import type { KeaSubnet, MutationResult, Reservation } from "../api/types";
 import { withConfirm, type Ask } from "../lib/confirm";
 import { suggestDnsName } from "../lib/dns";
-import { notifyOk, notifyWarn } from "../lib/notify";
+import { hideNotification, notifyError, notifyOk, notifyWarn } from "../lib/notify";
 
 export interface ReservationInitial {
   subnetId?: number;
@@ -47,6 +47,8 @@ export function ReservationForm({ keaSubnets, domain, initial, edit, onDone, onC
     if (!edit && !dnsTouched) setDnsName(suggestDnsName(v, domain));
   }
 
+  const ipChanged = edit !== undefined && ip.trim() !== edit.ipAddress;
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
@@ -60,7 +62,7 @@ export function ReservationForm({ keaSubnets, domain, initial, edit, onDone, onC
                 expectedHostname: edit.hostname,
                 ipAddress: ip.trim(),
                 hostname: hostname.trim(),
-                updateDns,
+                updateDns: ipChanged && !!edit.dnsName && updateDns, // the checkbox is only shown in that case
                 confirm,
               })
             : api("POST", "/reservations", {
@@ -75,7 +77,35 @@ export function ReservationForm({ keaSubnets, domain, initial, edit, onDone, onC
       );
       if (!result) return; // the user declined the warnings
       await qc.invalidateQueries();
-      if (result.dnsError) notifyWarn("Reservation saved, but the DNS name failed", result.dnsError);
+      if (result.dnsError) {
+        const retryName = !edit && dnsName.trim() && result.reservation ? dnsName.trim() : "";
+        if (retryName) {
+          // Retry with the name the user typed, not a fresh suggestion.
+          const r = result.reservation!;
+          const id = notifyWarn(
+            "Reservation saved, but the DNS name failed",
+            <Stack gap="xs">
+              <Text size="sm">{result.dnsError}</Text>
+              <Button
+                size="compact-sm"
+                variant="light"
+                onClick={async () => {
+                  try {
+                    await api("POST", `/reservations/${r.subnetId}/${encodeURIComponent(r.hwAddress)}/dns`, { dnsName: retryName });
+                    hideNotification(id);
+                    await qc.invalidateQueries();
+                    notifyOk(`DNS name ${retryName} added`);
+                  } catch (e) {
+                    notifyError(e, "DNS retry failed");
+                  }
+                }}
+              >
+                Retry DNS name {retryName}
+              </Button>
+            </Stack>,
+          );
+        } else notifyWarn("Reservation saved, but the DNS name failed", result.dnsError);
+      }
       else notifyOk(edit ? "Reservation updated" : "Reservation created");
       onDone(result);
     } catch (err) {
@@ -85,7 +115,6 @@ export function ReservationForm({ keaSubnets, domain, initial, edit, onDone, onC
     }
   }
 
-  const ipChanged = edit !== undefined && ip.trim() !== edit.ipAddress;
   return (
     <form onSubmit={submit}>
       <Stack>

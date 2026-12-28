@@ -79,10 +79,10 @@ func parsePool(s string) (Pool, error) {
 		}
 		p = p.Masked()
 		start := p.Addr()
-		end := start
-		for i := 0; i < (1<<(32-p.Bits()))-1; i++ {
-			end = end.Next()
-		}
+		b := start.As4()
+		v := uint32(b[0])<<24 | uint32(b[1])<<16 | uint32(b[2])<<8 | uint32(b[3])
+		v |= uint32(1)<<(32-p.Bits()) - 1
+		end := netip.AddrFrom4([4]byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)})
 		return Pool{Start: start, End: end}, nil
 	}
 	a, b, found := strings.Cut(s, "-")

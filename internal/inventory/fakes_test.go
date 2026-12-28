@@ -207,10 +207,14 @@ type fakeDNS struct {
 	rewrites []adguard.Rewrite
 	fail     map[string]error
 	calls    []string
+	hook     func() // runs after UpdateRewrite/DeleteRewrite
 }
 
 func (f *fakeDNS) record(name string) error {
 	f.calls = append(f.calls, name)
+	if f.hook != nil && (name == "UpdateRewrite" || name == "DeleteRewrite") {
+		defer f.hook()
+	}
 	return f.fail[name]
 }
 

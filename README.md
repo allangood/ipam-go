@@ -26,10 +26,10 @@ Open `http://<host>:8080` and sign in with `IPAM_ADMIN_USER` / `IPAM_ADMIN_PASSW
 | `KEA_SERVICE` | empty | `dhcp4` only when going through `kea-ctrl-agent` |
 | `ADGUARD_URL`, `ADGUARD_USER`, `ADGUARD_PASSWORD` | required | AdGuard Home web address and login. Same rule: no `user:pass@` in the URL |
 | `DNS_DOMAIN` | `lan` | suggested DNS names are `<hostname>.<domain>` |
-| `SCAN_INTERVAL` | `5m` | background scans; `0` turns them off |
-| `KEA_BACKUP_KEEP` | `20` | Kea config backups kept in `/data/kea-backups` |
+| `SCAN_INTERVAL` | `5m` | background scans; minimum `30s`, or `0` to turn them off |
+| `KEA_BACKUP_KEEP` | `20` | Kea config backups kept in `/data/kea-backups` (minimum `1`; files are written `0600` because Kea's config can contain database passwords) |
 
-The container needs `NET_RAW` (already in `docker-compose.yml`) to ping. Without it the app tries unprivileged ping, which works when the host's `net.ipv4.ping_group_range` includes the container's group. The status dots in the header tell you if neither works. Scans reach your LAN through the container's normal outbound network, so no host networking is needed. Subnets larger than /22 are not scanned.
+The container needs `NET_RAW` (already in `docker-compose.yml`) to ping. The image runs as root with only `NET_RAW` added, because file capabilities on a non-root binary are unreliable under rootless Podman. Rootless Podman may still end up using unprivileged ping, which works too. Without it the app tries unprivileged ping, which works when the host's `net.ipv4.ping_group_range` includes the container's group. The status dots in the header tell you if neither works. Scans reach your LAN through the container's normal outbound network, so no host networking is needed. Subnets larger than /22 are not scanned.
 
 The connection to Kea and AdGuard is plain HTTP with Basic Auth: meant for a trusted home network.
 

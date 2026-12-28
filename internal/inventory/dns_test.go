@@ -126,3 +126,26 @@ func TestForgetDNSLink(t *testing.T) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }
+
+func TestUpdateDNSLinkSaveFailureNamesStep(t *testing.T) {
+	e := newTestEnv(t)
+	e.svc.CreateSubnet(ctx, SubnetInput{CIDR: "192.168.1.0/24"})
+	e.dns.rewrites = []adguard.Rewrite{{Domain: "nas.lan", Answer: "192.168.1.50"}}
+	e.st.UpsertDNSLink(ctx, store.DNSLink{KeaSubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IP: "192.168.1.50", DNSName: "nas.lan"})
+	e.dns.hook = func() { e.st.Close() } // AdGuard call done, then the link store breaks
+	_, err := e.svc.UpdateDNS(ctx, adguard.Rewrite{Domain: "nas.lan", Answer: "192.168.1.50"}, RewriteInput{Domain: "nas.lan", Answer: "192.168.1.51"})
+	if se := wantErr[*StepError](t, err); se.Step != "save DNS link" || !strings.Contains(se.Error(), "changed in AdGuard") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestDeleteDNSLinkRemoveFailureNamesStep(t *testing.T) {
+	e := newTestEnv(t)
+	e.dns.rewrites = []adguard.Rewrite{{Domain: "nas.lan", Answer: "192.168.1.50"}}
+	e.st.UpsertDNSLink(ctx, store.DNSLink{KeaSubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IP: "192.168.1.50", DNSName: "nas.lan"})
+	e.dns.hook = func() { e.st.Close() }
+	err := e.svc.DeleteDNS(ctx, adguard.Rewrite{Domain: "nas.lan", Answer: "192.168.1.50"})
+	if se := wantErr[*StepError](t, err); se.Step != "remove DNS link" {
+		t.Fatalf("got %v", err)
+	}
+}

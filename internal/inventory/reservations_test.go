@@ -526,3 +526,64 @@ func countOf(s []string, v string) int {
 	}
 	return n
 }
+
+func TestUpdateHostnameOnlyWithStaleLinkLeavesDNS(t *testing.T) {
+	e := newTestEnv(t)
+	e.seed(kea.Reservation{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.51", Hostname: "nas"})
+	e.st.UpsertDNSLink(ctx, store.DNSLink{KeaSubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IP: "192.168.1.50", DNSName: "nas.lan"}) // stale: user earlier chose not to move
+	e.dns.rewrites = []adguard.Rewrite{{Domain: "nas.lan", Answer: "192.168.1.50"}}
+	res, err := e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{
+		ExpectedIPAddress: "192.168.1.51", ExpectedHostname: "nas", IPAddress: "192.168.1.51", Hostname: "nas2", UpdateDNS: true,
+	})
+	if err != nil || res.DNSError != "" {
+		t.Fatalf("update: %+v, %v", res, err)
+	}
+	if !e.dns.has("nas.lan", "192.168.1.50") || len(e.dns.rewrites) != 1 || slices.Contains(e.dns.calls, "UpdateRewrite") {
+		t.Fatalf("AdGuard must be untouched: %+v calls %v", e.dns.rewrites, e.dns.calls)
+	}
+	if l, _ := e.st.GetDNSLink(ctx, 1, "aa:bb:cc:dd:ee:01"); l.IP != "192.168.1.50" {
+		t.Fatalf("link must stay: %+v", l)
+	}
+}
+
+func TestUpdateMoveWithExistingTargetDeletesOld(t *testing.T) {
+	e := setupLinked(t)
+	e.dns.rewrites = append(e.dns.rewrites, adguard.Rewrite{Domain: "nas.lan", Answer: "192.168.1.51"})
+	res, err := e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{ExpectedIPAddress: "192.168.1.50", IPAddress: "192.168.1.51", UpdateDNS: true})
+	if err != nil || res.DNSError != "" {
+		t.Fatalf("update: %+v, %v", res, err)
+	}
+	if len(e.dns.rewrites) != 1 || !e.dns.has("nas.lan", "192.168.1.51") {
+		t.Fatalf("want exactly nas.lan->.51: %+v", e.dns.rewrites)
+	}
+	if l, _ := e.st.GetDNSLink(ctx, 1, "aa:bb:cc:dd:ee:01"); l.IP != "192.168.1.51" {
+		t.Fatalf("link not moved: %+v", l)
+	}
+}
+
+func TestUpdateMoveKeepsDisabledFlag(t *testing.T) {
+	e := setupLinked(t)
+	off := false
+	e.dns.rewrites = []adguard.Rewrite{{Domain: "nas.lan", Answer: "192.168.1.50", Enabled: &off}}
+	if _, err := e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{ExpectedIPAddress: "192.168.1.50", IPAddress: "192.168.1.51", UpdateDNS: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.dns.rewrites) != 1 || e.dns.rewrites[0].Enabled == nil || *e.dns.rewrites[0].Enabled {
+		t.Fatalf("enabled flag lost: %+v", e.dns.rewrites)
+	}
+}
+
+func TestConfigWriteTransportFailureWarnsKeaMayHaveWritten(t *testing.T) {
+	e := newTestEnv(t)
+	e.seed(kea.Reservation{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"})
+	e.kea.fail["ConfigWrite"] = errors.New("context deadline exceeded")
+	_, err := e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{ExpectedIPAddress: "192.168.1.50", IPAddress: "192.168.1.51"})
+	if err == nil || !strings.Contains(err.Error(), "may still have written") {
+		t.Fatalf("got %v", err)
+	}
+	e.kea.fail["ConfigWrite"] = &kea.Error{Command: "config-write", Result: 1, Text: "bad"}
+	_, err = e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{ExpectedIPAddress: "192.168.1.50", IPAddress: "192.168.1.51"})
+	if err == nil || strings.Contains(err.Error(), "may still have written") || !strings.Contains(err.Error(), "undone") {
+		t.Fatalf("result=1 wording must stay: %v", err)
+	}
+}
