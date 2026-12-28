@@ -15,6 +15,7 @@ export function SubnetsPage() {
   const [keaId, setKeaId] = useState<string | null>(null);
   const [scan, setScan] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   async function run(action: () => Promise<unknown>, done: string, failed: string) {
     try {
@@ -31,6 +32,7 @@ export function SubnetsPage() {
   async function add(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setBusy(true);
     try {
       await api("POST", "/subnets", { cidr, name, keaSubnetId: keaId ? Number(keaId) : null, scanEnabled: scan });
       await qc.invalidateQueries();
@@ -40,6 +42,8 @@ export function SubnetsPage() {
       setKeaId(null);
     } catch (err) {
       setError(describeError(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -52,7 +56,7 @@ export function SubnetsPage() {
 
   function rename(s: Subnet) {
     const n = window.prompt("Name for this subnet", s.name);
-    if (n !== null) void update(s, { name: n });
+    if (n !== null) void update(s, { name: n.trim() });
   }
 
   function remove(s: Subnet) {
@@ -112,7 +116,7 @@ export function SubnetsPage() {
             />
             <Switch label="Scan this subnet (up to /22)" checked={scan} onChange={(e) => setScan(e.currentTarget.checked)} />
             {error && <Alert color="red">{error}</Alert>}
-            <Button type="submit">Add subnet</Button>
+            <Button type="submit" loading={busy}>Add subnet</Button>
           </Stack>
         </form>
       </Paper>

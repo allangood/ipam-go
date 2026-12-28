@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "./client";
 import type { AppStatus, ChangePage, DNSList, IPMap, KeaSubnet, Lease, Me, ReservationList, Subnet } from "./types";
 
@@ -32,4 +32,5 @@ export const useChanges = (page: number) =>
   useQuery({
     queryKey: qk.changes(page),
     queryFn: () => api<ChangePage>("GET", `/changelog?limit=${PAGE_SIZE}&offset=${(page - 1) * PAGE_SIZE}`),
+    placeholderData: keepPreviousData,
   });

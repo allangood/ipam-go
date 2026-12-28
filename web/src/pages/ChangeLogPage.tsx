@@ -1,16 +1,22 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Badge, Code, Group, Loader, Pagination, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { describeError } from "../api/client";
 import { PAGE_SIZE, useChanges } from "../api/hooks";
 import { formatTime } from "../lib/format";
+import { clampPage, pageCount } from "../lib/pages";
 
 export function ChangeLogPage() {
   const [page, setPage] = useState(1);
   const changes = useChanges(page);
+  const total = changes.data?.total;
+  const pages = total === undefined ? undefined : pageCount(total, PAGE_SIZE);
+
+  useEffect(() => {
+    if (pages !== undefined && page > pages) setPage(clampPage(page, pages));
+  }, [pages, page]);
 
   if (changes.isPending) return <Loader />;
   if (changes.isError) return <Alert color="red">{describeError(changes.error)}</Alert>;
-  const pages = Math.max(1, Math.ceil(changes.data.total / PAGE_SIZE));
   return (
     <Stack>
       <Title order={3}>Change log</Title>
@@ -43,7 +49,7 @@ export function ChangeLogPage() {
         </Table>
       )}
       <Group justify="center">
-        <Pagination total={pages} value={page} onChange={setPage} />
+        <Pagination total={pages ?? 1} value={page} onChange={setPage} />
       </Group>
     </Stack>
   );

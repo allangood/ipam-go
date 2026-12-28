@@ -100,7 +100,7 @@ function ReservationsTab({ domain }: { domain: string }) {
   }
 
   async function attachDns(r: Reservation) {
-    const name = window.prompt("DNS name for this reservation", r.dnsName || suggestDnsName(r.hostname, domain));
+    const name = window.prompt("DNS name for this reservation", r.dnsName || suggestDnsName(r.hostname, domain))?.trim();
     if (!name) return;
     try {
       await api("POST", `/reservations/${r.subnetId}/${encodeURIComponent(r.hwAddress)}/dns`, { dnsName: name });
