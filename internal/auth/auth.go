@@ -38,8 +38,9 @@ type Auth struct {
 	hash []byte
 	now  func() time.Time
 
-	mu       sync.Mutex
-	failures map[string][]time.Time // client IP → recent failed attempts
+	mu        sync.Mutex
+	failures  map[string][]time.Time // client IP → recent attempts (failed or in flight)
+	lastPrune time.Time
 }
 
 // New hashes the admin password once; it is only kept in memory as a bcrypt hash.
@@ -74,23 +75,48 @@ func (a *Auth) recentFailures(ip string, now time.Time) int {
 	return len(kept)
 }
 
+// release removes one reserved attempt after a successful login.
+func (a *Auth) release(ip string, at time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	list := a.failures[ip]
+	for i, t := range list {
+		if t.Equal(at) {
+			list = append(list[:i], list[i+1:]...)
+			break
+		}
+	}
+	if len(list) == 0 {
+		delete(a.failures, ip)
+	} else {
+		a.failures[ip] = list
+	}
+}
+
 func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, time.Time, error) {
 	now := a.now()
 	a.mu.Lock()
+	if now.Sub(a.lastPrune) >= failWindow {
+		for ip := range a.failures {
+			a.recentFailures(ip, now)
+		}
+		a.lastPrune = now
+	}
 	if a.recentFailures(clientIP, now) >= maxFailures {
 		a.mu.Unlock()
 		return "", time.Time{}, ErrRateLimited
 	}
+	// Reserve the attempt before the slow bcrypt check so parallel requests
+	// cannot all pass the limit; the reservation is released on success.
+	a.failures[clientIP] = append(a.failures[clientIP], now)
 	a.mu.Unlock()
 
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(a.user)) == 1
 	passOK := bcrypt.CompareHashAndPassword(a.hash, []byte(pass)) == nil
 	if !userOK || !passOK {
-		a.mu.Lock()
-		a.failures[clientIP] = append(a.failures[clientIP], now)
-		a.mu.Unlock()
 		return "", time.Time{}, ErrInvalidCredentials
 	}
+	a.release(clientIP, now)
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", time.Time{}, err
@@ -99,6 +125,9 @@ func (a *Auth) Login(ctx context.Context, user, pass, clientIP string) (string, 
 	expires := now.Add(sessionTTL)
 	if err := a.st.CreateSession(ctx, hashToken(token), expires); err != nil {
 		return "", time.Time{}, err
+	}
+	if err := a.st.PurgeExpiredSessions(ctx, now); err != nil {
+		slog.Warn("purging expired sessions", "err", err)
 	}
 	return token, expires, nil
 }

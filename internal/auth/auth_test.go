@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -98,11 +99,81 @@ func TestMiddleware(t *testing.T) {
 	if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Name != CookieName || c.Path != "/" {
 		t.Fatalf("cookie attributes: %+v", c)
 	}
+	if c.Secure || !c.Expires.Equal(exp) {
+		t.Fatalf("cookie secure/expires: %+v", c)
+	}
+	clr := httptest.NewRecorder()
+	ClearCookie(clr)
+	if cc := clr.Result().Cookies()[0]; cc.MaxAge >= 0 {
+		t.Fatalf("ClearCookie MaxAge: %d", cc.MaxAge)
+	}
 	req := httptest.NewRequest("GET", "/api/x", nil)
 	req.AddCookie(c)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != 204 {
 		t.Fatalf("with cookie: %d", rec.Code)
+	}
+}
+
+func TestRateLimitConcurrent(t *testing.T) {
+	a, _ := newAuth(t)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	counts := map[error]int{}
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, err := a.Login(ctx, "admin", "nope", "10.0.0.2")
+			mu.Lock()
+			counts[err]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if counts[ErrInvalidCredentials] != 5 || counts[ErrRateLimited] != 15 {
+		t.Fatalf("got %v", counts)
+	}
+}
+
+func TestSuccessAfterFewFailures(t *testing.T) {
+	a, _ := newAuth(t)
+	for i := 0; i < 4; i++ {
+		a.Login(ctx, "admin", "nope", "10.0.0.2")
+	}
+	if _, _, err := a.Login(ctx, "admin", "s3cret", "10.0.0.2"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.failures["10.0.0.2"]) != 4 {
+		t.Fatalf("reservation not released: %d", len(a.failures["10.0.0.2"]))
+	}
+}
+
+func TestLimiterPrunesIdleIPs(t *testing.T) {
+	a, now := newAuth(t)
+	for i := 0; i < 50; i++ {
+		a.Login(ctx, "admin", "nope", "10.1.0."+string(rune('A'+i)))
+	}
+	if len(a.failures) != 50 {
+		t.Fatalf("setup: %d", len(a.failures))
+	}
+	*now = now.Add(2 * time.Minute)
+	if _, _, err := a.Login(ctx, "admin", "s3cret", "10.0.0.9"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.failures) != 0 {
+		t.Fatalf("map not pruned: %d", len(a.failures))
+	}
+}
+
+func TestLoginPurgesExpiredSessions(t *testing.T) {
+	a, now := newAuth(t)
+	old, _, _ := a.Login(ctx, "admin", "s3cret", "10.0.0.2")
+	*now = now.Add(8 * 24 * time.Hour)
+	a.Login(ctx, "admin", "s3cret", "10.0.0.2")
+	ok, _ := a.st.SessionValid(ctx, hashToken(old), now.Add(-9*24*time.Hour))
+	if ok {
+		t.Fatal("expired session row still present")
 	}
 }
