@@ -1,0 +1,66 @@
+import { useState, type FormEvent } from "react";
+import { Alert, Button, Group, Stack, TextInput } from "@mantine/core";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, describeError } from "../api/client";
+import type { RewriteView } from "../api/types";
+import { withConfirm, type Ask } from "../lib/confirm";
+import { notifyOk } from "../lib/notify";
+
+interface Props {
+  old?: RewriteView;
+  defaultAnswer?: string;
+  onDone: () => void;
+  onCancel: () => void;
+  ask?: Ask;
+  confirmLinked?: (message: string) => boolean;
+}
+
+export function RewriteForm({ old, defaultAnswer, onDone, onCancel, ask, confirmLinked = (m) => window.confirm(m) }: Props) {
+  const qc = useQueryClient();
+  const [domain, setDomain] = useState(old?.domain ?? "");
+  const [answer, setAnswer] = useState(old?.answer ?? defaultAnswer ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (old?.link && !confirmLinked(
+      `${old.domain} belongs to the reservation for ${old.link.hwAddress} (Kea subnet ${old.link.keaSubnetId}). Change it anyway?`,
+    )) {
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await withConfirm(
+        (confirm) =>
+          old
+            ? api("PUT", "/dns", { old: { domain: old.domain, answer: old.answer }, new: { domain: domain.trim(), answer: answer.trim(), confirm } })
+            : api("POST", "/dns", { domain: domain.trim(), answer: answer.trim(), confirm }),
+        ask,
+      );
+      if (result === undefined) return;
+      await qc.invalidateQueries();
+      notifyOk(old ? "DNS name updated" : "DNS name added");
+      onDone();
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <Stack>
+        <TextInput label="Domain" placeholder="nas.lan or *.dev.lan" value={domain} onChange={(e) => setDomain(e.currentTarget.value)} required />
+        <TextInput label="Answer" description="An IP address, or a host name for CNAME-style rewrites" value={answer} onChange={(e) => setAnswer(e.currentTarget.value)} required />
+        {error && <Alert color="red">{error}</Alert>}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onCancel}>Cancel</Button>
+          <Button type="submit" loading={busy}>{old ? "Save" : "Add"}</Button>
+        </Group>
+      </Stack>
+    </form>
+  );
+}
