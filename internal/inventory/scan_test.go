@@ -58,7 +58,12 @@ func TestConcurrentScansShareOneSweep(t *testing.T) {
 		}(i)
 	}
 	waitFor(t, func() bool { return e.sweep.callCount() == 1 })
-	time.Sleep(20 * time.Millisecond) // give the second caller time to join
+	waitFor(t, func() bool { // the second caller has joined the running scan
+		e.svc.scanMu.Lock()
+		defer e.svc.scanMu.Unlock()
+		c := e.svc.scans[sub.ID]
+		return c != nil && c.waiters == 1
+	})
 	close(e.sweep.gate)
 	wg.Wait()
 	if e.sweep.callCount() != 1 || ids[0] != ids[1] || ids[0] == 0 {
@@ -113,5 +118,20 @@ func TestSchedulerScansEnabledSubnetsOnly(t *testing.T) {
 	none, _ := e.st.LastScanRun(ctx, off.ID)
 	if run.Trigger != "scheduled" || none != nil {
 		t.Fatalf("on=%+v off=%+v", run, none)
+	}
+}
+
+func TestScanTimeoutStillFinishesRun(t *testing.T) {
+	e := newTestEnv(t)
+	sub, _ := e.svc.CreateSubnet(ctx, SubnetInput{CIDR: "192.168.1.0/24"})
+	e.sweep.err = context.DeadlineExceeded
+	run, err := e.svc.ScanSubnet(ctx, sub.ID, "manual")
+	wantErr[*StepError](t, err)
+	if run.FinishedAt == nil || !strings.Contains(run.Error, "deadline exceeded") {
+		t.Fatalf("returned run: %+v", run)
+	}
+	stored, _ := e.st.LastScanRun(ctx, sub.ID)
+	if stored == nil || stored.FinishedAt == nil || stored.Error == "" {
+		t.Fatalf("stored run left unfinished: %+v", stored)
 	}
 }

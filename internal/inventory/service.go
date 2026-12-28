@@ -70,9 +70,10 @@ type Service struct {
 
 // scanCall lets concurrent requests for the same subnet share one running scan.
 type scanCall struct {
-	done chan struct{}
-	run  store.ScanRun
-	err  error
+	done    chan struct{}
+	waiters int // callers that joined this scan; guarded by Service.scanMu
+	run     store.ScanRun
+	err     error
 }
 
 func New(o Options) *Service {
