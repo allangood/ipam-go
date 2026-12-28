@@ -33,6 +33,7 @@ type fakeKea struct {
 	noUpdate     bool
 	calls        []string
 	config       string
+	hook         map[string]func() // runs inside the named call, before it acts (lock held)
 }
 
 func newFakeKea() *fakeKea {
@@ -42,14 +43,22 @@ func newFakeKea() *fakeKea {
 		}}},
 		reservations: map[int64][]kea.Reservation{1: {}},
 		fail:         map[string]error{},
+		hook:         map[string]func(){},
 		config:       `{"Dhcp4":{"subnet4":[]},"hash":"x"}`,
 	}
 }
 
 func (f *fakeKea) record(name string) error {
 	f.calls = append(f.calls, name)
-	return f.fail[name]
+	err := f.fail[name]
+	if h := f.hook[name]; h != nil {
+		h()
+	}
+	return err
 }
+
+// live fails like a real HTTP client does once the caller's context is cancelled.
+func live(ctx context.Context) error { return ctx.Err() }
 
 func (f *fakeKea) callList() []string {
 	f.mu.Lock()
@@ -121,9 +130,12 @@ func (f *fakeKea) GetReservation(_ context.Context, subnetID int64, hw string) (
 	return &r, nil
 }
 
-func (f *fakeKea) AddReservation(_ context.Context, r kea.Reservation) error {
+func (f *fakeKea) AddReservation(ctx context.Context, r kea.Reservation) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := live(ctx); err != nil {
+		return err
+	}
 	if err := f.record("AddReservation"); err != nil {
 		return err
 	}
@@ -134,9 +146,12 @@ func (f *fakeKea) AddReservation(_ context.Context, r kea.Reservation) error {
 	return nil
 }
 
-func (f *fakeKea) UpdateReservation(_ context.Context, r kea.Reservation) error {
+func (f *fakeKea) UpdateReservation(ctx context.Context, r kea.Reservation) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := live(ctx); err != nil {
+		return err
+	}
 	if err := f.record("UpdateReservation"); err != nil {
 		return err
 	}
@@ -151,9 +166,12 @@ func (f *fakeKea) UpdateReservation(_ context.Context, r kea.Reservation) error 
 	return nil
 }
 
-func (f *fakeKea) DeleteReservation(_ context.Context, subnetID int64, hw string) error {
+func (f *fakeKea) DeleteReservation(ctx context.Context, subnetID int64, hw string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := live(ctx); err != nil {
+		return err
+	}
 	if err := f.record("DeleteReservation"); err != nil {
 		return err
 	}
@@ -174,9 +192,12 @@ func (f *fakeKea) ConfigGet(context.Context) (json.RawMessage, error) {
 	return json.RawMessage(f.config), nil
 }
 
-func (f *fakeKea) ConfigWrite(context.Context) error {
+func (f *fakeKea) ConfigWrite(ctx context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if err := live(ctx); err != nil {
+		return err
+	}
 	return f.record("ConfigWrite")
 }
 

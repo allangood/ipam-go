@@ -229,6 +229,7 @@ func (s *Service) CreateReservation(ctx context.Context, in ReservationInput) (M
 	if len(warnings) > 0 && !in.Confirm {
 		return MutationResult{}, &ConfirmError{Warnings: warnings}
 	}
+	ctx = context.WithoutCancel(ctx) // finish and, if needed, undo even if the client disconnects
 	target := fmt.Sprintf("subnet %d / %s", in.SubnetID, c.hw)
 	r := kea.Reservation{SubnetID: in.SubnetID, HWAddress: c.hw, IPAddress: c.ip.String(), Hostname: c.hostname}
 	if err := s.backup(ctx, target); err != nil {
@@ -281,6 +282,9 @@ func (s *Service) attachDNS(ctx context.Context, r kea.Reservation, name string)
 
 // AttachDNS gives an existing reservation a DNS name: used for "Retry DNS", adding a name later, and recreating a broken link.
 func (s *Service) AttachDNS(ctx context.Context, subnetID int64, hwIn, nameIn string) (MutationResult, error) {
+	s.keaMu.Lock()
+	defer s.keaMu.Unlock()
+	ctx = context.WithoutCancel(ctx)
 	hw, err := NormalizeMAC(hwIn)
 	if err != nil {
 		return MutationResult{}, err
@@ -369,6 +373,7 @@ func (s *Service) UpdateReservation(ctx context.Context, subnetID int64, hwIn st
 	if len(warnings) > 0 && !u.Confirm {
 		return MutationResult{}, &ConfirmError{Warnings: warnings}
 	}
+	ctx = context.WithoutCancel(ctx)
 	target := fmt.Sprintf("subnet %d / %s", subnetID, hw)
 	old := *cur
 	updated := *cur // keeps option-data and other fields
@@ -388,7 +393,8 @@ func (s *Service) UpdateReservation(ctx context.Context, subnetID int64, hwIn st
 	res := MutationResult{Reservation: &v}
 	link, err := s.st.GetDNSLink(ctx, subnetID, hw)
 	if err != nil {
-		return res, err
+		res.DNSError = fmt.Sprintf("the reservation was updated, but its DNS link could not be read: %v", err)
+		return res, nil
 	}
 	if link != nil {
 		v.DNSName = link.DNSName
@@ -402,7 +408,7 @@ func (s *Service) UpdateReservation(ctx context.Context, subnetID int64, hwIn st
 			} else {
 				link.IP = updated.IPAddress
 				if err := s.st.UpsertDNSLink(ctx, *link); err != nil {
-					return res, err
+					res.DNSError = fmt.Sprintf("the DNS name was moved, but saving its link failed: %v", err)
 				}
 			}
 		}
@@ -422,6 +428,7 @@ func (s *Service) DeleteReservation(ctx context.Context, subnetID int64, hwIn st
 	if err != nil {
 		return MutationResult{}, err
 	}
+	ctx = context.WithoutCancel(ctx)
 	target := fmt.Sprintf("subnet %d / %s", subnetID, hw)
 	if err := s.backup(ctx, target); err != nil {
 		return MutationResult{}, err
@@ -431,13 +438,22 @@ func (s *Service) DeleteReservation(ctx context.Context, subnetID int64, hwIn st
 	if err != nil && !errors.Is(err, kea.ErrNotFound) {
 		return MutationResult{}, &StepError{Step: "delete reservation", Err: err}
 	}
-	if err := s.configWrite(ctx, target, func() error { return s.kea.AddReservation(ctx, *cur) }); err != nil {
+	alreadyGone := errors.Is(err, kea.ErrNotFound)
+	undo := func() error { return s.kea.AddReservation(ctx, *cur) }
+	if alreadyGone {
+		undo = func() error { return nil } // nothing was removed by us: do not resurrect it
+	}
+	if err := s.configWrite(ctx, target, undo); err != nil {
 		return MutationResult{}, err
 	}
 	res := MutationResult{}
 	link, err := s.st.GetDNSLink(ctx, subnetID, hw)
-	if err != nil || link == nil {
-		return res, err
+	if err != nil {
+		res.DNSError = fmt.Sprintf("the reservation was deleted, but its DNS link could not be read: %v", err)
+		return res, nil
+	}
+	if link == nil {
+		return res, nil
 	}
 	if d.DeleteDNS {
 		rw := adguard.Rewrite{Domain: link.DNSName, Answer: link.IP}
@@ -448,5 +464,8 @@ func (s *Service) DeleteReservation(ctx context.Context, subnetID int64, hwIn st
 			return res, nil // keep the link so the name still shows as linked
 		}
 	}
-	return res, s.st.DeleteDNSLink(ctx, subnetID, hw)
+	if err := s.st.DeleteDNSLink(ctx, subnetID, hw); err != nil {
+		res.DNSError = fmt.Sprintf("the reservation was deleted, but removing its DNS link failed: %v", err)
+	}
+	return res, nil
 }

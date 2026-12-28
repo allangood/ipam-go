@@ -1,11 +1,13 @@
 package inventory
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -406,4 +408,121 @@ func TestListLeases(t *testing.T) {
 	if !leases[1].Reserved || leases[1].HWAddress != "aa:bb:cc:00:01:51" || leases[1].SuggestedDNSName != "living-room-tv.lan" {
 		t.Fatalf("lease 1: %+v", leases[1])
 	}
+}
+
+func TestCreateRollbackSurvivesClientDisconnect(t *testing.T) {
+	e := newTestEnv(t)
+	cctx, cancel := context.WithCancel(ctx)
+	e.kea.hook["AddReservation"] = cancel // client goes away right after the in-memory change
+	e.kea.fail["ConfigWrite"] = errors.New("disk full")
+	_, err := e.svc.CreateReservation(cctx, ReservationInput{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"})
+	se := wantErr[*StepError](t, err)
+	if !strings.Contains(se.Error(), "undone") || strings.Contains(se.Error(), "canceled") {
+		t.Fatalf("rollback must have worked: %v", se)
+	}
+	if e.reservation(1, "aa:bb:cc:dd:ee:01") != nil {
+		t.Fatal("Kea memory not restored")
+	}
+	if !strings.Contains(strings.Join(e.changeActions(t), " "), "kea.rollback:ok") {
+		t.Fatalf("rollback not logged: %v", e.changeActions(t))
+	}
+}
+
+func TestCreateCompletesAfterClientDisconnect(t *testing.T) {
+	e := newTestEnv(t)
+	cctx, cancel := context.WithCancel(ctx)
+	e.kea.hook["AddReservation"] = cancel
+	if _, err := e.svc.CreateReservation(cctx, ReservationInput{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(e.kea.callList(), "ConfigWrite") {
+		t.Fatal("config-write must still run")
+	}
+}
+
+func TestAttachDNSConcurrentCreatesOneRewrite(t *testing.T) {
+	e := newTestEnv(t)
+	e.seed(kea.Reservation{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"})
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			e.svc.AttachDNS(ctx, 1, "aa:bb:cc:dd:ee:01", "nas.lan")
+		}()
+	}
+	wg.Wait()
+	if len(e.dns.rewrites) != 1 {
+		t.Fatalf("want exactly one rewrite: %+v", e.dns.rewrites)
+	}
+}
+
+func TestDeleteLinkStoreFailureStillSucceeds(t *testing.T) {
+	e := setupLinked(t)
+	e.kea.hook["ConfigWrite"] = func() { e.st.Close() }
+	res, err := e.svc.DeleteReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationDelete{ExpectedIPAddress: "192.168.1.50", DeleteDNS: true})
+	if err != nil || res.DNSError == "" {
+		t.Fatalf("Kea was changed and saved, so this is a success with a warning: %+v, %v", res, err)
+	}
+}
+
+func TestUpdateLinkStoreFailureStillSucceeds(t *testing.T) {
+	e := setupLinked(t)
+	e.kea.hook["ConfigWrite"] = func() { e.st.Close() }
+	res, err := e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{ExpectedIPAddress: "192.168.1.50", IPAddress: "192.168.1.51", UpdateDNS: true})
+	if err != nil || res.DNSError == "" || res.Reservation == nil {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+}
+
+func TestDeleteAlreadyGoneDoesNotResurrectOnWriteFailure(t *testing.T) {
+	e := newTestEnv(t)
+	e.seed(kea.Reservation{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"})
+	e.kea.hook["DeleteReservation"] = func() { e.kea.reservations[1] = nil } // removed by someone else meanwhile
+	e.kea.fail["ConfigWrite"] = errors.New("disk full")
+	_, err := e.svc.DeleteReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationDelete{ExpectedIPAddress: "192.168.1.50"})
+	wantErr[*StepError](t, err)
+	if e.reservation(1, "aa:bb:cc:dd:ee:01") != nil {
+		t.Fatal("undo must not re-add a reservation this call did not remove")
+	}
+}
+
+func TestBackupFailureAbortsBeforeAnyChange(t *testing.T) {
+	e := newTestEnv(t)
+	e.kea.fail["ConfigGet"] = errors.New("kea down")
+	_, err := e.svc.CreateReservation(ctx, ReservationInput{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"})
+	if se := wantErr[*StepError](t, err); se.Step != "back up Kea config" {
+		t.Fatalf("step: %s", se.Step)
+	}
+	calls := e.kea.callList()
+	if slices.Contains(calls, "AddReservation") || slices.Contains(calls, "ConfigWrite") {
+		t.Fatalf("nothing may change after a failed backup: %v", calls)
+	}
+}
+
+func TestUpdateFallbackAddFailureRestoresOld(t *testing.T) {
+	e := newTestEnv(t)
+	e.kea.noUpdate = true
+	e.seed(kea.Reservation{SubnetID: 1, HWAddress: "aa:bb:cc:dd:ee:01", IPAddress: "192.168.1.50"})
+	e.kea.fail["AddReservation"] = errors.New("boom")
+	e.kea.hook["AddReservation"] = func() { // fail only the first add; the restore must work
+		if len(e.kea.calls) > 0 && countOf(e.kea.calls, "AddReservation") >= 1 {
+			delete(e.kea.fail, "AddReservation")
+		}
+	}
+	_, err := e.svc.UpdateReservation(ctx, 1, "aa:bb:cc:dd:ee:01", ReservationUpdate{ExpectedIPAddress: "192.168.1.50", IPAddress: "192.168.1.51"})
+	wantErr[*StepError](t, err)
+	if r := e.reservation(1, "aa:bb:cc:dd:ee:01"); r == nil || r.IPAddress != "192.168.1.50" {
+		t.Fatalf("old reservation not restored: %+v", r)
+	}
+}
+
+func countOf(s []string, v string) int {
+	n := 0
+	for _, x := range s {
+		if x == v {
+			n++
+		}
+	}
+	return n
 }
