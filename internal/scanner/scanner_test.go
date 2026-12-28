@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -68,6 +69,12 @@ func TestAddresses(t *testing.T) {
 	if LastAddr(netip.MustParsePrefix("10.0.0.0/22")).String() != "10.0.3.255" {
 		t.Fatal("LastAddr wrong")
 	}
+	if LastAddr(netip.MustParsePrefix("10.0.0.0/31")).String() != "10.0.0.1" {
+		t.Fatal("LastAddr /31 wrong")
+	}
+	if LastAddr(netip.MustParsePrefix("10.0.0.5/32")).String() != "10.0.0.5" {
+		t.Fatal("LastAddr /32 wrong")
+	}
 }
 
 func TestSweepFindsAliveHostsSorted(t *testing.T) {
@@ -126,5 +133,36 @@ func TestSweepCancelled(t *testing.T) {
 	cancel()
 	if _, err := New(&fakePinger{}).Sweep(ctx, netip.MustParsePrefix("10.0.0.0/24")); !errors.Is(err, context.Canceled) {
 		t.Fatalf("want context.Canceled, got %v", err)
+	}
+}
+
+type errAtPinger struct {
+	failIP     string
+	errored    atomic.Bool
+	afterError atomic.Int32
+}
+
+func (e *errAtPinger) Ping(ctx context.Context, ip netip.Addr, timeout time.Duration) (time.Duration, bool, error) {
+	if e.errored.Load() {
+		e.afterError.Add(1)
+	}
+	time.Sleep(time.Millisecond)
+	if ip.String() == e.failIP {
+		e.errored.Store(true)
+		return 0, false, errors.New("socket: operation not permitted")
+	}
+	return 0, false, nil
+}
+
+func TestSweepPingErrorStopsDispatch(t *testing.T) {
+	p := &errAtPinger{failIP: "10.0.0.2"}
+	s := New(p)
+	s.Concurrency = 2
+	_, err := s.Sweep(context.Background(), netip.MustParsePrefix("10.0.0.0/24"))
+	if err == nil || !strings.Contains(err.Error(), "operation not permitted") {
+		t.Fatalf("want the ping error, got %v", err)
+	}
+	if n := p.afterError.Load(); n > 2 {
+		t.Fatalf("%d pings started after the error, want <= Concurrency (2)", n)
 	}
 }

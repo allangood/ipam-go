@@ -75,6 +75,8 @@ func (s *Scanner) Sweep(ctx context.Context, p netip.Prefix) ([]Result, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var (
 		mu       sync.Mutex
 		results  []Result
@@ -83,7 +85,7 @@ func (s *Scanner) Sweep(ctx context.Context, p netip.Prefix) ([]Result, error) {
 	)
 	sem := make(chan struct{}, max(1, s.Concurrency))
 	for _, a := range Addresses(p) {
-		if ctx.Err() != nil {
+		if wctx.Err() != nil {
 			break
 		}
 		sem <- struct{}{}
@@ -91,12 +93,13 @@ func (s *Scanner) Sweep(ctx context.Context, p netip.Prefix) ([]Result, error) {
 		go func(a netip.Addr) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			for attempt := 0; attempt <= s.Retries; attempt++ {
-				rtt, ok, err := s.pinger.Ping(ctx, a, s.Timeout)
+			for attempt := 0; attempt <= s.Retries && wctx.Err() == nil; attempt++ {
+				rtt, ok, err := s.pinger.Ping(wctx, a, s.Timeout)
 				if err != nil {
 					mu.Lock()
 					if firstErr == nil {
 						firstErr = err
+						cancel()
 					}
 					mu.Unlock()
 					return
