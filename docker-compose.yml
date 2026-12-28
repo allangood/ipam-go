@@ -1,0 +1,9 @@
+services:
+  ipam:
+    build: .
+    image: homelab-ipam:latest
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    env_file: ipam.env
+    volumes: ["./data:/data"]
+    cap_add: [NET_RAW]   # ICMP ping for the IP scan
