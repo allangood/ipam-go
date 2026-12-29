@@ -44,6 +44,9 @@ func (stubDNS) ListRewrites(context.Context) ([]adguard.Rewrite, error)         
 func (stubDNS) AddRewrite(context.Context, adguard.Rewrite) error                     { return nil }
 func (stubDNS) DeleteRewrite(context.Context, adguard.Rewrite) error                  { return nil }
 func (stubDNS) UpdateRewrite(context.Context, adguard.Rewrite, adguard.Rewrite) error { return nil }
+func (stubDNS) ListClients(context.Context) ([]adguard.PersistentClient, error)       { return nil, nil }
+func (stubDNS) AddClient(context.Context, adguard.PersistentClient) error             { return nil }
+func (stubDNS) UpdateClient(context.Context, string, adguard.PersistentClient) error  { return nil }
 
 type testServer struct {
 	h   http.Handler
@@ -242,5 +245,17 @@ func TestNoDirectoryListingAndMethodNotAllowed(t *testing.T) {
 	rec := ts.do(t, "PATCH", "/api/login", `{}`, nil)
 	if rec.Code != 405 || !strings.Contains(rec.Body.String(), `"error":"method not allowed"`) {
 		t.Errorf("405: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSyncDNSClientRoute(t *testing.T) {
+	ts := newTestServer(t)
+	c := ts.login(t)
+	// The stub has no rewrites, so the route answers 404 after decoding the body.
+	if rec := ts.do(t, "POST", "/api/dns/client", `{"domain":"nas.lan","answer":"192.168.1.50"}`, c); rec.Code != 404 {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if rec := ts.do(t, "POST", "/api/dns/client", `{"domain":`, c); rec.Code != 400 {
+		t.Fatalf("broken JSON: %d", rec.Code)
 	}
 }

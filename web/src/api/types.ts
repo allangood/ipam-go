@@ -27,6 +27,7 @@ export interface MutationResult { reservation?: Reservation; dnsError?: string }
 export interface Rewrite { domain: string; answer: string; enabled?: boolean }
 export interface DNSLink { id: number; keaSubnetId: number; hwAddress: string; ip: string; dnsName: string; createdAt: string }
 export interface RewriteView extends Rewrite { link?: DNSLink }
+export interface ClientSyncResult { action: "created" | "updated" | "unchanged"; name: string }
 export interface DNSList { rewrites: RewriteView[]; brokenLinks: DNSLink[] }
 
 export interface Change { id: number; time: string; action: string; target: string; details: unknown; result: "ok" | "error"; message: string }

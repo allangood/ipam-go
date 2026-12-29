@@ -18,7 +18,7 @@ One Go binary serves the API and the web app, with a single admin login. It runs
 
 - **IP Map**: every address of a subnet, from a ping scan plus Kea's leases and reservations and AdGuard's DNS names. Each one shows as *reserved*, *DHCP*, *fixed*, *offline* or *free*. Filter, search, add a label or a note, and "Convert to reserved" in one click.
 - **DHCP**: Kea's leases and reservations. Create, edit and delete reservations. Changes go into Kea's memory and are saved to `kea-dhcp4.conf` with `config-write`. A backup is taken first, and if saving fails, the change is undone.
-- **DNS**: AdGuard Home DNS rewrites. List, add, edit and delete them. A reservation can carry a DNS name (one is suggested from the hostname). When the reservation moves or is deleted, the app asks whether to move or delete the name too. Exact duplicates are refused.
+- **DNS**: AdGuard Home DNS rewrites. List, add, edit and delete them. A reservation can carry a DNS name (one is suggested from the hostname). When the reservation moves or is deleted, the app asks whether to move or delete the name too. Exact duplicates are refused. **Sync client** on a row creates or updates the AdGuard client (Settings → Clients) for that name and IP. A new client follows AdGuard's global settings; an existing one keeps all its settings and only gets the name or IP.
 - **Subnets**: import them from Kea, or add your own. Turn background scans on or off for each one.
 - **Change log**: every change the app made, newest first.
 
@@ -145,7 +145,7 @@ Reservations identified by something other than a MAC address (client-id, DUID, 
 
 ## AdGuard Home prerequisites
 
-None beyond an admin login: the app uses AdGuard's web API (`/control/rewrite/*`) with the same username and password as the web UI. AdGuard itself accepts the same name and answer twice, but the app refuses exact duplicates.
+None beyond an admin login: the app uses AdGuard's web API (`/control/rewrite/*` and `/control/clients*`) with the same username and password as the web UI. AdGuard itself accepts the same name and answer twice, but the app refuses exact duplicates.
 
 ## Development
 
@@ -172,7 +172,7 @@ No `make`? The targets are short, so read the `Makefile` and run the commands by
 cmd/ipam/            main: configuration, wiring, HTTP server, shutdown
 internal/config/     environment variables and their checks
 internal/kea/        Kea control API client (leases, reservations, config-write)
-internal/adguard/    AdGuard Home rewrite API client
+internal/adguard/    AdGuard Home rewrite and client API client
 internal/scanner/    ICMP ping sweeps
 internal/inventory/  the logic: IP map, reservations with rollback, DNS links, scans
 internal/store/      SQLite database and migrations

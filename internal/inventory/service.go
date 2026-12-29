@@ -34,6 +34,9 @@ type DNS interface {
 	AddRewrite(ctx context.Context, r adguard.Rewrite) error
 	DeleteRewrite(ctx context.Context, r adguard.Rewrite) error
 	UpdateRewrite(ctx context.Context, old, new adguard.Rewrite) error
+	ListClients(ctx context.Context) ([]adguard.PersistentClient, error)
+	AddClient(ctx context.Context, c adguard.PersistentClient) error
+	UpdateClient(ctx context.Context, oldName string, c adguard.PersistentClient) error
 }
 
 type Sweeper interface {

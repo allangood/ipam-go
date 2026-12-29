@@ -3,8 +3,9 @@ import { Alert, Badge, Button, Code, Group, Loader, Modal, Stack, Table, Text, T
 import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useDNS } from "../api/hooks";
-import type { DNSLink, RewriteView } from "../api/types";
+import type { ClientSyncResult, DNSLink, RewriteView } from "../api/types";
 import { RewriteForm } from "../components/RewriteForm";
+import { clientSyncBlocker } from "../lib/dns";
 import { notifyError, notifyOk } from "../lib/notify";
 
 export function DnsPage({ domain }: { domain: string }) {
@@ -37,6 +38,19 @@ export function DnsPage({ domain }: { domain: string }) {
       `${l.dnsName} recreated`,
       "Recreating failed",
     );
+  async function syncClient(rw: RewriteView) {
+    try {
+      const r = await api<ClientSyncResult>("POST", "/dns/client", { domain: rw.domain, answer: rw.answer });
+      notifyOk(
+        r.action === "created" ? `AdGuard client ${r.name} created`
+        : r.action === "updated" ? `AdGuard client ${r.name} updated`
+        : `AdGuard client ${r.name} is already in sync`,
+      );
+    } catch (e) {
+      notifyError(e, "Syncing the AdGuard client failed");
+    }
+  }
+
   const forget = (l: DNSLink) => run(() => api("DELETE", `/dns/links/${l.id}`), "Link forgotten", "Forgetting failed");
 
   if (dns.isPending) return <Loader />;
@@ -64,7 +78,7 @@ export function DnsPage({ domain }: { domain: string }) {
           </Stack>
         </Alert>
       )}
-      <Table.ScrollContainer minWidth={560} type="native">
+      <Table.ScrollContainer minWidth={680} type="native">
         <Table striped highlightOnHover>
           <Table.Thead>
             <Table.Tr>
@@ -92,6 +106,7 @@ export function DnsPage({ domain }: { domain: string }) {
                 </Table.Td>
                 <Table.Td>
                   <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    <SyncClientButton rw={rw} onSync={syncClient} />
                     <Button size="xs" variant="default" onClick={() => setEditing(rw)}>Edit</Button>
                     <Button size="xs" color="red" variant="light" onClick={() => remove(rw)}>Delete</Button>
                   </Group>
@@ -109,4 +124,28 @@ export function DnsPage({ domain }: { domain: string }) {
       </Modal>
     </Stack>
   );
+}
+
+function SyncClientButton({ rw, onSync }: { rw: RewriteView; onSync: (rw: RewriteView) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const blocker = clientSyncBlocker(rw);
+  const button = (
+    <Button
+      size="xs"
+      variant="default"
+      disabled={blocker !== null}
+      loading={busy}
+      onClick={async () => {
+        setBusy(true);
+        await onSync(rw);
+        setBusy(false);
+      }}
+    >
+      Sync client
+    </Button>
+  );
+  if (blocker) {
+    return <Tooltip label={blocker}><span>{button}</span></Tooltip>;
+  }
+  return <Tooltip label="Create or update the AdGuard client with this name and IP">{button}</Tooltip>;
 }

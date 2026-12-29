@@ -1,4 +1,4 @@
-// Package adguard is a small client for the AdGuard Home DNS rewrite API.
+// Package adguard is a small client for the AdGuard Home DNS rewrite and client APIs.
 package adguard
 
 import (
@@ -131,4 +131,72 @@ func (c *Client) UpdateRewrite(ctx context.Context, old, new Rewrite) error {
 		return err
 	}
 	return nil
+}
+
+// PersistentClient is a client from AdGuard's Settings → Clients. Raw keeps every field AdGuard sent, so an update doesn't drop settings this app doesn't know.
+type PersistentClient struct {
+	Name string
+	IDs  []string
+	Raw  map[string]json.RawMessage
+}
+
+// NewPersistentClient returns a client that follows AdGuard's global settings.
+func NewPersistentClient(name string, ids ...string) PersistentClient {
+	t := json.RawMessage("true")
+	return PersistentClient{Name: name, IDs: ids, Raw: map[string]json.RawMessage{
+		"use_global_settings":         t,
+		"use_global_blocked_services": t,
+	}}
+}
+
+func (p *PersistentClient) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	var known struct {
+		Name string   `json:"name"`
+		IDs  []string `json:"ids"`
+	}
+	if err := json.Unmarshal(b, &known); err != nil {
+		return err
+	}
+	*p = PersistentClient{Name: known.Name, IDs: known.IDs, Raw: raw}
+	return nil
+}
+
+func (p PersistentClient) MarshalJSON() ([]byte, error) {
+	out := make(map[string]any, len(p.Raw)+2)
+	for k, v := range p.Raw {
+		out[k] = v
+	}
+	out["name"] = p.Name
+	ids := p.IDs
+	if ids == nil {
+		ids = []string{}
+	}
+	out["ids"] = ids
+	return json.Marshal(out)
+}
+
+func (c *Client) ListClients(ctx context.Context) ([]PersistentClient, error) {
+	var resp struct {
+		Clients []PersistentClient `json:"clients"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/control/clients", nil, &resp); err != nil {
+		return nil, err
+	}
+	if resp.Clients == nil {
+		resp.Clients = []PersistentClient{}
+	}
+	return resp.Clients, nil
+}
+
+func (c *Client) AddClient(ctx context.Context, p PersistentClient) error {
+	return c.do(ctx, http.MethodPost, "/control/clients/add", p, nil)
+}
+
+// UpdateClient replaces the client named oldName with p.
+func (c *Client) UpdateClient(ctx context.Context, oldName string, p PersistentClient) error {
+	return c.do(ctx, http.MethodPost, "/control/clients/update", map[string]any{"name": oldName, "data": p}, nil)
 }
