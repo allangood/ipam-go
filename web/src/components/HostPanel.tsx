@@ -34,6 +34,7 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
   const keaSubnets = useKeaSubnets();
   const [reserveOpen, setReserveOpen] = useState(false);
   const [dnsOpen, setDnsOpen] = useState(false);
+  const [editingName, setEditingName] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [note, setNote] = useState("");
 
@@ -61,7 +62,21 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
         </Group>
         <Detail label="MAC" value={entry.mac} />
         <Detail label="Hostname" value={entry.hostname} />
-        <Detail label="DNS names" value={(entry.dnsNames ?? []).join(", ")} />
+        {(entry.dnsNames ?? []).length === 0 ? (
+          <Detail label="DNS names" value="" />
+        ) : (
+          (entry.dnsNames ?? []).map((n) => (
+            <Group key={n} justify="space-between" wrap="nowrap">
+              <Text size="sm" c="dimmed">DNS name</Text>
+              <Group gap="xs" wrap="nowrap">
+                <Text size="sm">{n}</Text>
+                <Button size="compact-xs" variant="subtle" aria-label={`Edit ${n}`} disabled={!!dnsError} onClick={() => setEditingName(n)}>
+                  Edit
+                </Button>
+              </Group>
+            </Group>
+          ))
+        )}
         <Detail label="First seen" value={entry.firstSeen ? formatTime(entry.firstSeen) : ""} />
         <Detail label="Last seen" value={entry.lastSeen ? formatTime(entry.lastSeen) : ""} />
         <Detail label="Lease expires" value={entry.leaseExpires ? formatTime(entry.leaseExpires) : ""} />
@@ -95,6 +110,16 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
           onDone={() => setReserveOpen(false)}
           onCancel={() => setReserveOpen(false)}
         />
+      </Modal>
+      <Modal opened={editingName !== null} onClose={() => setEditingName(null)} title="Edit DNS name">
+        {editingName !== null && (
+          <RewriteForm
+            domain={domain}
+            old={{ domain: editingName, answer: entry.ip }}
+            onDone={() => setEditingName(null)}
+            onCancel={() => setEditingName(null)}
+          />
+        )}
       </Modal>
       <Modal opened={dnsOpen} onClose={() => setDnsOpen(false)} title="Add DNS name">
         <RewriteForm domain={domain} defaultName={suggestDnsName(entry.label || entry.hostname, domain)} defaultAnswer={entry.ip} onDone={() => setDnsOpen(false)} onCancel={() => setDnsOpen(false)} />

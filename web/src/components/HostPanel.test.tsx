@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "../test/render";
 import { HostPanel } from "./HostPanel";
 import type { IPEntry, Subnet } from "../api/types";
@@ -26,4 +27,28 @@ test("Kea down disables reservations with a reason; AdGuard down disables DNS wi
   expect(screen.getByRole("button", { name: "Add DNS name" })).toBeDisabled();
   expect(screen.getByText(/Kea can't be reached: connection refused/)).toBeInTheDocument();
   expect(screen.getByText(/AdGuard can't be reached: timeout/)).toBeInTheDocument();
+});
+
+test("each DNS name can be edited: the form updates that name", async () => {
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init: RequestInit) => {
+      calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : undefined });
+      return new Response(url === "/api/dns" ? "{}" : "[]", { status: 200 });
+    }),
+  );
+  const named = { ...entry, dnsNames: ["nas.lan", "files.lan"] };
+  renderWithProviders(<HostPanel entry={named} subnet={subnet} domain="lan" onClose={() => {}} />);
+  await userEvent.click(screen.getByRole("button", { name: "Edit files.lan" }));
+  const name = await screen.findByLabelText(/^Name/);
+  expect(name).toHaveValue("files.lan");
+  await userEvent.clear(name);
+  await userEvent.type(name, "share");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+  expect(calls.find((c) => c.method === "PUT")).toEqual({
+    url: "/api/dns", method: "PUT",
+    body: { old: { domain: "files.lan", answer: "192.168.1.9" }, new: { domain: "share.lan", answer: "192.168.1.9", confirm: false } },
+  });
 });

@@ -5,6 +5,7 @@ import { api, describeError } from "../api/client";
 import { useKeaSubnets, useLeases, useReservations } from "../api/hooks";
 import type { Lease, MutationResult, Reservation } from "../api/types";
 import { ReservationForm } from "../components/ReservationForm";
+import { RewriteForm } from "../components/RewriteForm";
 import { suggestDnsName } from "../lib/dns";
 import { formatTime } from "../lib/format";
 import { notifyError, notifyOk, notifyWarn } from "../lib/notify";
@@ -82,6 +83,7 @@ function ReservationsTab({ domain }: { domain: string }) {
   const keaSubnets = useKeaSubnets();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Reservation | null>(null);
+  const [editingDns, setEditingDns] = useState<Reservation | null>(null);
 
   async function remove(r: Reservation) {
     if (!window.confirm(`Delete the reservation ${r.ipAddress} for ${r.hwAddress}?`)) return;
@@ -155,6 +157,9 @@ function ReservationsTab({ domain }: { domain: string }) {
                         {r.dnsLinkBroken ? "Recreate DNS" : "Add DNS"}
                       </Button>
                     )}
+                    {r.dnsName && !r.dnsLinkBroken && (
+                      <Button size="xs" variant="light" onClick={() => setEditingDns(r)}>Edit DNS</Button>
+                    )}
                     <Button size="xs" variant="default" onClick={() => setEditing(r)}>Edit</Button>
                     <Button size="xs" color="red" variant="light" onClick={() => remove(r)}>Delete</Button>
                   </Group>
@@ -166,6 +171,16 @@ function ReservationsTab({ domain }: { domain: string }) {
       </Table>
       <Modal opened={adding} onClose={() => setAdding(false)} title="Add reservation">
         <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
+      </Modal>
+      <Modal opened={editingDns !== null} onClose={() => setEditingDns(null)} title="Edit DNS name">
+        {editingDns && (
+          <RewriteForm
+            domain={domain}
+            old={{ domain: editingDns.dnsName, answer: editingDns.ipAddress }}
+            onDone={() => setEditingDns(null)}
+            onCancel={() => setEditingDns(null)}
+          />
+        )}
       </Modal>
       <Modal opened={editing !== null} onClose={() => setEditing(null)} title="Edit reservation">
         {editing && (
