@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AppShell, Button, Group, NavLink, Text, Title } from "@mantine/core";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { NavLink as RouterNavLink, useLocation } from "react-router";
 import { api } from "../api/client";
 import { qk } from "../api/hooks";
@@ -17,6 +17,7 @@ const LINKS: [string, string][] = [
 export function Layout({ user, children }: { user: string; children: ReactNode }) {
   const qc = useQueryClient();
   const { pathname } = useLocation();
+  const fetching = useIsFetching() > 0;
   async function signOut() {
     await api("POST", "/logout").catch(() => {});
     await qc.resetQueries({ queryKey: qk.me });
@@ -28,6 +29,9 @@ export function Layout({ user, children }: { user: string; children: ReactNode }
           <Title order={4}>Homelab IPAM</Title>
           <Group>
             <StatusDots />
+            <Button size="xs" variant="default" loading={fetching} onClick={() => void qc.invalidateQueries()}>
+              Refresh
+            </Button>
             <Text size="sm" c="dimmed">{user}</Text>
             <Button size="xs" variant="default" onClick={signOut}>Sign out</Button>
           </Group>
