@@ -31,3 +31,19 @@ test("empty list shows a message", () => {
   renderWithProviders(<IPTable entries={[]} onSelect={() => {}} />);
   expect(screen.getByText("No addresses match.")).toBeInTheDocument();
 });
+
+test("clicking a header sorts by it, and again reverses", async () => {
+  const entries = [
+    entry("192.168.1.10", "dhcp", { hostname: "beta" }),
+    entry("192.168.1.9", "reserved", { hostname: "alpha" }),
+    entry("192.168.1.2", "free"),
+  ];
+  renderWithProviders(<IPTable entries={entries} onSelect={() => {}} />);
+  const firstCells = () => screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+  expect(firstCells()).toEqual(["192.168.1.2", "192.168.1.9", "192.168.1.10"]); // IPs in numeric order
+  await userEvent.click(screen.getByRole("button", { name: /Hostname/ }));
+  expect(firstCells()).toEqual(["192.168.1.9", "192.168.1.10", "192.168.1.2"]);
+  await userEvent.click(screen.getByRole("button", { name: /Hostname/ }));
+  expect(firstCells()).toEqual(["192.168.1.10", "192.168.1.9", "192.168.1.2"]); // empty hostname stays last
+  expect(screen.getByRole("columnheader", { name: /Hostname/ })).toHaveAttribute("aria-sort", "descending");
+});

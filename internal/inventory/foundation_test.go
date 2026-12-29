@@ -141,8 +141,21 @@ func TestListChangesClampsLimit(t *testing.T) {
 		e.svc.logChange(ctx, "test.action", "t", map[string]int{"i": i}, nil)
 	}
 	e.svc.logChange(ctx, "test.fail", "t", nil, errors.New("boom"))
-	cs, total, err := e.svc.ListChanges(ctx, 0, -5)
+	cs, total, err := e.svc.ListChanges(ctx, store.ChangeQuery{Offset: -5})
 	if err != nil || total != 4 || len(cs) != 4 || cs[0].Result != "error" || cs[0].Message != "boom" || !cs[0].Time.Equal(testNow) {
+		t.Fatalf("got %+v total=%d err=%v", cs, total, err)
+	}
+}
+
+func TestListChangesRejectsBadFilters(t *testing.T) {
+	e := newTestEnv(t)
+	_, _, err := e.svc.ListChanges(ctx, store.ChangeQuery{Result: "maybe"})
+	wantErr[*ValidationError](t, err)
+	_, _, err = e.svc.ListChanges(ctx, store.ChangeQuery{Sort: "message"})
+	wantErr[*ValidationError](t, err)
+	e.svc.logChange(ctx, "test.fail", "t", nil, errors.New("boom"))
+	cs, total, err := e.svc.ListChanges(ctx, store.ChangeQuery{Search: "  BOOM ", Result: "error"})
+	if err != nil || total != 1 || len(cs) != 1 {
 		t.Fatalf("got %+v total=%d err=%v", cs, total, err)
 	}
 }

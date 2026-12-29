@@ -1,10 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { Alert, Button, Code, Group, Loader, Paper, Select, Stack, Switch, Table, TextInput, Title } from "@mantine/core";
+import { Alert, Button, Code, Group, Loader, Paper, Select, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useKeaSubnets, useSubnets } from "../api/hooks";
 import type { Subnet } from "../api/types";
+import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
+import { filterSubnets, subnetSort, type SubnetFilter, type SubnetKey } from "../lib/filters";
 import { notifyError, notifyOk } from "../lib/notify";
+import { sortRows } from "../lib/table";
 
 export function SubnetsPage() {
   const qc = useQueryClient();
@@ -16,6 +19,9 @@ export function SubnetsPage() {
   const [scan, setScan] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState<SubnetFilter>("all");
+  const { sort, toggle } = useSort<SubnetKey>({ key: "cidr", dir: "asc" });
 
   async function run(action: () => Promise<unknown>, done: string, failed: string) {
     try {
@@ -66,6 +72,7 @@ export function SubnetsPage() {
 
   if (subnets.isPending) return <Loader />;
   if (subnets.isError) return <Alert color="red">{describeError(subnets.error)}</Alert>;
+  const shown = sortRows(filterSubnets(subnets.data, search, kind), sort, subnetSort);
   return (
     <Stack>
       <Group justify="space-between">
@@ -74,33 +81,60 @@ export function SubnetsPage() {
           Import from Kea
         </Button>
       </Group>
-      <Table.ScrollContainer minWidth={560} type="native">
-        <Table striped>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>CIDR</Table.Th><Table.Th>Name</Table.Th><Table.Th>Kea subnet</Table.Th><Table.Th>Scan</Table.Th><Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {subnets.data.map((s) => (
-              <Table.Tr key={s.id}>
-                <Table.Td><Code>{s.cidr}</Code></Table.Td>
-                <Table.Td>{s.name || "—"}</Table.Td>
-                <Table.Td>{s.keaSubnetId ?? "—"}</Table.Td>
-                <Table.Td>
-                  <Switch checked={s.scanEnabled} onChange={(e) => void update(s, { scanEnabled: e.currentTarget.checked })} />
-                </Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="flex-end" wrap="nowrap">
-                    <Button size="xs" variant="default" onClick={() => rename(s)}>Rename</Button>
-                    <Button size="xs" color="red" variant="light" onClick={() => remove(s)}>Remove</Button>
-                  </Group>
-                </Table.Td>
+      {subnets.data.length > 0 && (
+        <Group>
+          <SearchInput placeholder="Search CIDR, name, Kea id…" value={search} onChange={setSearch} />
+          <Select
+            w={{ base: "100%", xs: 200 }}
+            aria-label="Subnet type"
+            data={[
+              { value: "all", label: "All subnets" },
+              { value: "scanned", label: "Scanned" },
+              { value: "notScanned", label: "Not scanned" },
+              { value: "noKea", label: "No Kea subnet" },
+            ]}
+            value={kind}
+            onChange={(v) => setKind((v as SubnetFilter | null) ?? "all")}
+            allowDeselect={false}
+          />
+          <FilterCount shown={shown.length} total={subnets.data.length} />
+        </Group>
+      )}
+      {shown.length === 0 ? (
+        <Text c="dimmed">{subnets.data.length === 0 ? "No subnets yet. Add one below or import them from Kea." : "No subnets match."}</Text>
+      ) : (
+        <Table.ScrollContainer minWidth={560} type="native">
+          <Table striped>
+            <Table.Thead>
+              <Table.Tr>
+                <SortTh k="cidr" sort={sort} onSort={toggle}>CIDR</SortTh>
+                <SortTh k="name" sort={sort} onSort={toggle}>Name</SortTh>
+                <SortTh k="kea" sort={sort} onSort={toggle}>Kea subnet</SortTh>
+                <SortTh k="scan" sort={sort} onSort={toggle}>Scan</SortTh>
+                <Table.Th />
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.map((s) => (
+                <Table.Tr key={s.id}>
+                  <Table.Td><Code>{s.cidr}</Code></Table.Td>
+                  <Table.Td>{s.name || "—"}</Table.Td>
+                  <Table.Td>{s.keaSubnetId ?? "—"}</Table.Td>
+                  <Table.Td>
+                    <Switch checked={s.scanEnabled} onChange={(e) => void update(s, { scanEnabled: e.currentTarget.checked })} />
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      <Button size="xs" variant="default" onClick={() => rename(s)}>Rename</Button>
+                      <Button size="xs" color="red" variant="light" onClick={() => remove(s)}>Remove</Button>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
       <Paper withBorder p="md" maw={480}>
         <form onSubmit={add}>
           <Stack>

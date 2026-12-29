@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -235,13 +237,68 @@ func TestChangeLog(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, total, err := st.ListChanges(ctx, 2, 0)
+	page, total, err := st.ListChanges(ctx, ChangeQuery{Limit: 2})
 	if err != nil || total != 3 || len(page) != 2 || page[0].Action != "three" || string(page[0].Details) != "{}" {
 		t.Fatalf("page 1: %+v total=%d err=%v", page, total, err)
 	}
-	page2, _, _ := st.ListChanges(ctx, 2, 2)
+	page2, _, _ := st.ListChanges(ctx, ChangeQuery{Limit: 2, Offset: 2})
 	if len(page2) != 1 || page2[0].Action != "one" {
 		t.Fatalf("page 2: %+v", page2)
+	}
+}
+
+func TestChangeLogFilterAndSort(t *testing.T) {
+	st := newTestStore(t)
+	for i, c := range []Change{
+		{Action: "reservation.add", Target: "aa:bb", Result: "ok", Details: json.RawMessage(`{"ip":"10.0.0.5"}`)},
+		{Action: "dns.add", Target: "nas.lan", Result: "error", Message: "AdGuard said 100% NO"},
+		{Action: "Config.Write", Target: "kea", Result: "ok"},
+	} {
+		c.Time = time.Unix(int64(1000+i), 0)
+		if err := st.AddChange(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actions := func(q ChangeQuery) ([]string, int) {
+		t.Helper()
+		if q.Limit == 0 {
+			q.Limit = 10
+		}
+		cs, total, err := st.ListChanges(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, c := range cs {
+			out = append(out, c.Action)
+		}
+		return out, total
+	}
+	cases := []struct {
+		q     ChangeQuery
+		want  string
+		total int
+	}{
+		{ChangeQuery{}, "Config.Write dns.add reservation.add", 3},
+		{ChangeQuery{Asc: true}, "reservation.add dns.add Config.Write", 3},
+		{ChangeQuery{Sort: "action", Asc: true}, "Config.Write dns.add reservation.add", 3},
+		{ChangeQuery{Search: "10.0.0.5"}, "reservation.add", 1}, // details
+		{ChangeQuery{Search: "NAS"}, "dns.add", 1},              // target, case ignored
+		{ChangeQuery{Search: "100%"}, "dns.add", 1},             // message, % is literal
+		{ChangeQuery{Search: "%"}, "dns.add", 1},
+		{ChangeQuery{Search: "_"}, "", 0},
+		{ChangeQuery{Result: "ok"}, "Config.Write reservation.add", 2},
+		{ChangeQuery{Result: "ok", Search: "kea"}, "Config.Write", 1},
+		{ChangeQuery{Limit: 1, Offset: 1}, "dns.add", 3},
+	}
+	for _, c := range cases {
+		got, total := actions(c.q)
+		if strings.Join(got, " ") != c.want || total != c.total {
+			t.Errorf("%+v: got %v total=%d, want %q total=%d", c.q, got, total, c.want, c.total)
+		}
+	}
+	if ValidChangeSort("id; DROP TABLE change_log") || !ValidChangeSort("") || !ValidChangeSort("target") {
+		t.Fatal("ValidChangeSort")
 	}
 }
 

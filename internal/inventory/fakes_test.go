@@ -403,7 +403,7 @@ func newTestEnv(t *testing.T) *testEnv {
 
 func (e *testEnv) changeActions(t *testing.T) []string {
 	t.Helper()
-	cs, _, err := e.st.ListChanges(ctx, 200, 0)
+	cs, _, err := e.st.ListChanges(ctx, store.ChangeQuery{Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}

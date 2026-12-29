@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 
 	"ipam/internal/store"
 )
@@ -25,12 +26,20 @@ func (s *Service) logChange(ctx context.Context, action, target string, details 
 	}
 }
 
-func (s *Service) ListChanges(ctx context.Context, limit, offset int) ([]store.Change, int, error) {
-	if limit < 1 || limit > 200 {
-		limit = 50
+// ListChanges returns one page of the change log. Search, result and sort come from the user.
+func (s *Service) ListChanges(ctx context.Context, q store.ChangeQuery) ([]store.Change, int, error) {
+	if q.Limit < 1 || q.Limit > 200 {
+		q.Limit = 50
 	}
-	if offset < 0 {
-		offset = 0
+	if q.Offset < 0 {
+		q.Offset = 0
 	}
-	return s.st.ListChanges(ctx, limit, offset)
+	q.Search = strings.TrimSpace(q.Search)
+	if q.Result != "" && q.Result != "ok" && q.Result != "error" {
+		return nil, 0, invalid("result must be ok or error")
+	}
+	if !store.ValidChangeSort(q.Sort) {
+		return nil, 0, invalid("sort must be time, action, target or result")
+	}
+	return s.st.ListChanges(ctx, q)
 }

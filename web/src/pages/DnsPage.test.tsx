@@ -44,3 +44,16 @@ test("Sync client posts the row's name and IP", async () => {
     body: { domain: "nas.lan", answer: "192.168.1.50" },
   });
 });
+
+test("search and sort narrow and order the list", async () => {
+  mockFetch(() => list);
+  renderWithProviders(<DnsPage domain="lan" />);
+  await screen.findByText("proxy.lan");
+  await userEvent.type(screen.getByRole("textbox", { name: "Search" }), "proxy");
+  expect(screen.queryByText("192.168.1.50")).not.toBeInTheDocument();
+  expect(screen.getByText("1 of 2 shown")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await userEvent.click(screen.getByRole("button", { name: /Domain/ }));
+  const domains = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
+  expect(domains).toEqual(["proxy.lan", "nas.lan"]);
+});

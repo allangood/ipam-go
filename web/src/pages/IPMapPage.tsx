@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Anchor, Button, Chip, Group, Loader, Select, Stack, Text, TextInput } from "@mantine/core";
+import { Alert, Anchor, Button, Chip, Group, Loader, Select, Stack, Text } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api, describeError } from "../api/client";
@@ -7,6 +7,7 @@ import { useIPMap, useSubnets } from "../api/hooks";
 import type { ScanRun, Status } from "../api/types";
 import { HostPanel } from "../components/HostPanel";
 import { IPTable } from "../components/IPTable";
+import { FilterCount, SearchInput } from "../components/TableTools";
 import { formatTime } from "../lib/format";
 import { notifyError, notifyOk } from "../lib/notify";
 import { countByStatus, filterEntries, STATUSES, statusLabel } from "../lib/status";
@@ -92,7 +93,8 @@ export function IPMapPage({ domain }: { domain: string }) {
             ))}
           </Group>
         </Chip.Group>
-        <TextInput w={{ base: "100%", sm: 300 }} placeholder="Search IP, MAC, name, note…" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+        <SearchInput placeholder="Search IP, MAC, name, note…" value={search} onChange={setSearch} />
+        {m && <FilterCount shown={entries.length} total={m.entries.length} />}
       </Group>
       {map.isError ? (
         <Alert color="red">{describeError(map.error)}</Alert>
