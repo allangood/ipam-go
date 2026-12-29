@@ -44,12 +44,12 @@ Kea remains the source of truth for leases and reservations, and AdGuard for DNS
    ```
 3. Start it, with either the published image or a local build:
 
-   **Published image** (Docker Hub, built by CI from `main` and from version tags):
+   **Published image** (GitHub Container Registry, built by CI from `main` and from version tags):
    ```yaml
    # docker-compose.yml
    services:
      ipam:
-       image: <dockerhub-user>/ipam-go:latest   # or a version, e.g. :1.0
+       image: ghcr.io/allangood/ipam-go:latest   # or a version, e.g. :1.0
        restart: unless-stopped
        ports: ["8080:8080"]
        env_file: ipam.env
@@ -181,14 +181,14 @@ docs/superpowers/    design spec and implementation plan
 GitHub Actions runs two workflows:
 
 - **CI** (`.github/workflows/ci.yml`), on every pull request and push to `main`. It covers `gofmt`, `go vet`, Go tests with the race detector and a Go build, then the frontend tests, type check and production build.
-- **Publish Docker image** (`.github/workflows/docker-publish.yml`) builds the image and pushes it to Docker Hub as `<DOCKER_USERNAME>/ipam-go`:
+- **Publish Docker image** (`.github/workflows/docker-publish.yml`) builds the image and pushes it to the GitHub Container Registry as `ghcr.io/allangood/ipam-go`:
 
   | Trigger | Tags |
   |---|---|
   | push to `main` | `latest`, `main`, `sha-<commit>` |
   | tag `v1.2.3` | `1.2.3`, `1.2`, `sha-<commit>` |
 
-  It needs two repository secrets (Settings → Secrets and variables → Actions): `DOCKER_USERNAME`, and `DOCKER_PASSWORD`, a Docker Hub access token with read and write access.
+  It logs in with the workflow's own `GITHUB_TOKEN`, so there are no secrets to set up. New packages on GitHub start private: to pull without logging in, make the package public under the package's Package settings → Change visibility. Otherwise run `docker login ghcr.io` first, using a personal access token with `read:packages`.
 
 To release, create and push a version tag: `git tag v1.0.0 && git push origin v1.0.0`.
 
