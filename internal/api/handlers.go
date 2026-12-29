@@ -12,6 +12,7 @@ import (
 	"ipam/internal/adguard"
 	"ipam/internal/auth"
 	"ipam/internal/inventory"
+	"ipam/internal/store"
 )
 
 func pathParam(r *http.Request, name string) string {
@@ -289,8 +290,13 @@ func (s *Server) forgetLink(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) changelog(w http.ResponseWriter, r *http.Request) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	changes, total, err := s.inv.ListChanges(r.Context(), limit, offset)
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	changes, total, err := s.inv.ListChanges(r.Context(), store.ChangeQuery{
+		Limit: limit, Offset: offset,
+		Search: q.Get("q"), Result: q.Get("result"),
+		Sort: q.Get("sort"), Asc: q.Get("order") == "asc",
+	})
 	respond(w, map[string]any{"changes": changes, "total": total}, err)
 }

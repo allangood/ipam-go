@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { changelogPath, type ChangeFilter } from "../lib/pages";
 import { api } from "./client";
 import type { AppStatus, ChangePage, DNSList, IPMap, KeaSubnet, Lease, Me, ReservationList, Subnet } from "./types";
 
@@ -13,7 +14,7 @@ export const qk = {
   leases: ["leases"] as const,
   reservations: ["reservations"] as const,
   dns: ["dns"] as const,
-  changes: (page: number) => ["changes", page] as const,
+  changes: (page: number, f: ChangeFilter) => ["changes", page, f] as const,
 };
 
 export const useMe = () => useQuery({ queryKey: qk.me, queryFn: () => api<Me>("GET", "/me"), retry: false });
@@ -28,9 +29,9 @@ export const useLeases = () => useQuery({ queryKey: qk.leases, queryFn: () => ap
 export const useReservations = () =>
   useQuery({ queryKey: qk.reservations, queryFn: () => api<ReservationList>("GET", "/reservations") });
 export const useDNS = () => useQuery({ queryKey: qk.dns, queryFn: () => api<DNSList>("GET", "/dns") });
-export const useChanges = (page: number) =>
+export const useChanges = (page: number, f: ChangeFilter) =>
   useQuery({
-    queryKey: qk.changes(page),
-    queryFn: () => api<ChangePage>("GET", `/changelog?limit=${PAGE_SIZE}&offset=${(page - 1) * PAGE_SIZE}`),
+    queryKey: qk.changes(page, f),
+    queryFn: () => api<ChangePage>("GET", changelogPath(page, PAGE_SIZE, f)),
     placeholderData: keepPreviousData,
   });

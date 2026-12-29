@@ -1,18 +1,24 @@
 import { useState } from "react";
-import { Alert, Badge, Button, Code, Group, Loader, Modal, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Alert, Badge, Button, Code, Group, Loader, Modal, Select, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useDNS } from "../api/hooks";
 import type { ClientSyncResult, DNSLink, RewriteView } from "../api/types";
 import { RewriteForm } from "../components/RewriteForm";
+import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
 import { clientSyncBlocker } from "../lib/dns";
+import { filterRewrites, rewriteSort, type RewriteFilter, type RewriteKey } from "../lib/filters";
 import { notifyError, notifyOk } from "../lib/notify";
+import { sortRows } from "../lib/table";
 
 export function DnsPage({ domain }: { domain: string }) {
   const qc = useQueryClient();
   const dns = useDNS();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<RewriteView | null>(null);
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState<RewriteFilter>("all");
+  const { sort, toggle } = useSort<RewriteKey>({ key: "domain", dir: "asc" });
 
   async function run(action: () => Promise<unknown>, done: string, failed: string) {
     try {
@@ -55,6 +61,8 @@ export function DnsPage({ domain }: { domain: string }) {
 
   if (dns.isPending) return <Loader />;
   if (dns.isError) return <Alert color="red">{describeError(dns.error)}</Alert>;
+  const all = dns.data.rewrites;
+  const shown = sortRows(filterRewrites(all, search, kind), sort, rewriteSort);
   return (
     <Stack>
       <Group justify="space-between">
@@ -78,44 +86,68 @@ export function DnsPage({ domain }: { domain: string }) {
           </Stack>
         </Alert>
       )}
-      <Table.ScrollContainer minWidth={680} type="native">
-        <Table striped highlightOnHover>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Domain</Table.Th><Table.Th>Answer</Table.Th><Table.Th>Linked to</Table.Th><Table.Th />
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {dns.data.rewrites.map((rw) => (
-              <Table.Tr key={`${rw.domain}|${rw.answer}`}>
-                <Table.Td>
-                  <Group gap="xs">
-                    {rw.domain}
-                    {rw.enabled === false && <Badge color="gray" variant="light">disabled in AdGuard</Badge>}
-                  </Group>
-                </Table.Td>
-                <Table.Td><Code>{rw.answer}</Code></Table.Td>
-                <Table.Td>
-                  {rw.link ? (
-                    <Tooltip label={`Kea subnet ${rw.link.keaSubnetId}`}>
-                      <Badge variant="light">reservation {rw.link.hwAddress}</Badge>
-                    </Tooltip>
-                  ) : (
-                    "—"
-                  )}
-                </Table.Td>
-                <Table.Td>
-                  <Group gap="xs" justify="flex-end" wrap="nowrap">
-                    <SyncClientButton rw={rw} onSync={syncClient} />
-                    <Button size="xs" variant="default" onClick={() => setEditing(rw)}>Edit</Button>
-                    <Button size="xs" color="red" variant="light" onClick={() => remove(rw)}>Delete</Button>
-                  </Group>
-                </Table.Td>
+      <Group>
+        <SearchInput placeholder="Search name, answer, MAC…" value={search} onChange={setSearch} />
+        <Select
+          w={{ base: "100%", xs: 200 }}
+          aria-label="DNS name type"
+          data={[
+            { value: "all", label: "All names" },
+            { value: "linked", label: "Linked to a reservation" },
+            { value: "unlinked", label: "Not linked" },
+            { value: "disabled", label: "Disabled in AdGuard" },
+          ]}
+          value={kind}
+          onChange={(v) => setKind((v as RewriteFilter | null) ?? "all")}
+          allowDeselect={false}
+        />
+        <FilterCount shown={shown.length} total={all.length} />
+      </Group>
+      {shown.length === 0 ? (
+        <Text c="dimmed">{all.length === 0 ? "No DNS names yet." : "No DNS names match."}</Text>
+      ) : (
+        <Table.ScrollContainer minWidth={680} type="native">
+          <Table striped highlightOnHover>
+            <Table.Thead>
+              <Table.Tr>
+                <SortTh k="domain" sort={sort} onSort={toggle}>Domain</SortTh>
+                <SortTh k="answer" sort={sort} onSort={toggle}>Answer</SortTh>
+                <SortTh k="link" sort={sort} onSort={toggle}>Linked to</SortTh>
+                <Table.Th />
               </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+            </Table.Thead>
+            <Table.Tbody>
+              {shown.map((rw) => (
+                <Table.Tr key={`${rw.domain}|${rw.answer}`}>
+                  <Table.Td>
+                    <Group gap="xs">
+                      {rw.domain}
+                      {rw.enabled === false && <Badge color="gray" variant="light">disabled in AdGuard</Badge>}
+                    </Group>
+                  </Table.Td>
+                  <Table.Td><Code>{rw.answer}</Code></Table.Td>
+                  <Table.Td>
+                    {rw.link ? (
+                      <Tooltip label={`Kea subnet ${rw.link.keaSubnetId}`}>
+                        <Badge variant="light">reservation {rw.link.hwAddress}</Badge>
+                      </Tooltip>
+                    ) : (
+                      "—"
+                    )}
+                  </Table.Td>
+                  <Table.Td>
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      <SyncClientButton rw={rw} onSync={syncClient} />
+                      <Button size="xs" variant="default" onClick={() => setEditing(rw)}>Edit</Button>
+                      <Button size="xs" color="red" variant="light" onClick={() => remove(rw)}>Delete</Button>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+      )}
       <Modal opened={adding} onClose={() => setAdding(false)} title="Add DNS name">
         <RewriteForm domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
       </Modal>

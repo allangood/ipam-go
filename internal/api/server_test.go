@@ -259,3 +259,15 @@ func TestSyncDNSClientRoute(t *testing.T) {
 		t.Fatalf("broken JSON: %d", rec.Code)
 	}
 }
+
+func TestChangelogQueryParams(t *testing.T) {
+	ts := newTestServer(t)
+	c := ts.login(t)
+	rec := ts.do(t, "GET", "/api/changelog?q=x&result=error&sort=action&order=asc", "", c)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"total":0`) {
+		t.Fatalf("got %d %s", rec.Code, rec.Body)
+	}
+	if rec := ts.do(t, "GET", "/api/changelog?sort=details", "", c); rec.Code != 400 {
+		t.Fatalf("bad sort: %d %s", rec.Code, rec.Body)
+	}
+}
