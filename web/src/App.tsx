@@ -37,7 +37,7 @@ export function App() {
         <Route path="/" element={<Navigate to="/ipmap" replace />} />
         <Route path="/ipmap" element={<IPMapPage domain={domain} />} />
         <Route path="/dhcp" element={<DhcpPage domain={domain} />} />
-        <Route path="/dns" element={<DnsPage />} />
+        <Route path="/dns" element={<DnsPage domain={domain} />} />
         <Route path="/subnets" element={<SubnetsPage />} />
         <Route path="/changelog" element={<ChangeLogPage />} />
         <Route path="*" element={<Navigate to="/ipmap" replace />} />

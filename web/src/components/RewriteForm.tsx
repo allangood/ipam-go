@@ -8,6 +8,9 @@ import { notifyOk } from "../lib/notify";
 
 interface Props {
   old?: RewriteView;
+  /** DNS_DOMAIN: a name typed without a dot gets ".<domain>" added. */
+  domain?: string;
+  defaultName?: string;
   defaultAnswer?: string;
   onDone: () => void;
   onCancel: () => void;
@@ -15,9 +18,9 @@ interface Props {
   confirmLinked?: (message: string) => boolean;
 }
 
-export function RewriteForm({ old, defaultAnswer, onDone, onCancel, ask, confirmLinked = (m) => window.confirm(m) }: Props) {
+export function RewriteForm({ old, domain = "", defaultName, defaultAnswer, onDone, onCancel, ask, confirmLinked = (m) => window.confirm(m) }: Props) {
   const qc = useQueryClient();
-  const [domain, setDomain] = useState(old?.domain ?? "");
+  const [name, setName] = useState(old?.domain ?? defaultName ?? "");
   const [answer, setAnswer] = useState(old?.answer ?? defaultAnswer ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,12 +34,13 @@ export function RewriteForm({ old, defaultAnswer, onDone, onCancel, ask, confirm
     }
     setError(null);
     setBusy(true);
+    const fqdn = fullName(name, domain);
     try {
       const result = await withConfirm(
         (confirm) =>
           old
-            ? api("PUT", "/dns", { old: { domain: old.domain, answer: old.answer }, new: { domain: domain.trim(), answer: answer.trim(), confirm } })
-            : api("POST", "/dns", { domain: domain.trim(), answer: answer.trim(), confirm }),
+            ? api("PUT", "/dns", { old: { domain: old.domain, answer: old.answer }, new: { domain: fqdn, answer: answer.trim(), confirm } })
+            : api("POST", "/dns", { domain: fqdn, answer: answer.trim(), confirm }),
         ask,
       );
       if (result === undefined) return;
@@ -53,7 +57,14 @@ export function RewriteForm({ old, defaultAnswer, onDone, onCancel, ask, confirm
   return (
     <form onSubmit={submit}>
       <Stack>
-        <TextInput label="Domain" placeholder="nas.lan or *.dev.lan" value={domain} onChange={(e) => setDomain(e.currentTarget.value)} required />
+        <TextInput
+          label="Name"
+          description={domain ? `A short name gets .${domain} added (nas → nas.${domain}); type a full name for another domain` : undefined}
+          placeholder={domain ? "nas" : "nas.lan or *.dev.lan"}
+          value={name}
+          onChange={(e) => setName(e.currentTarget.value)}
+          required
+        />
         <TextInput label="Answer" description="An IP address, or a host name for CNAME-style rewrites" value={answer} onChange={(e) => setAnswer(e.currentTarget.value)} required />
         {error && <Alert color="red">{error}</Alert>}
         <Group justify="flex-end">
@@ -63,4 +74,10 @@ export function RewriteForm({ old, defaultAnswer, onDone, onCancel, ask, confirm
       </Stack>
     </form>
   );
+}
+
+// "nas" → "nas.<domain>"; anything with a dot (or no domain configured) is kept as typed.
+export function fullName(name: string, domain: string): string {
+  const n = name.trim().replace(/\.+$/, "");
+  return domain && n && !n.includes(".") ? `${n}.${domain}` : n;
 }

@@ -26,7 +26,7 @@ test("create: POSTs domain and answer", async () => {
   const onDone = vi.fn();
   renderWithProviders(<RewriteForm defaultAnswer="192.168.1.50" onDone={onDone} onCancel={() => {}} />);
   expect(screen.getByLabelText(/Answer/)).toHaveValue("192.168.1.50");
-  await userEvent.type(screen.getByLabelText(/Domain/), "nas.lan");
+  await userEvent.type(screen.getByLabelText(/^Name/), "nas.lan");
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls[0]).toEqual({ url: "/api/dns", method: "POST", body: { domain: "nas.lan", answer: "192.168.1.50", confirm: false } });
@@ -35,7 +35,7 @@ test("create: POSTs domain and answer", async () => {
 test("a duplicate is shown as an error", async () => {
   mockFetch([{ status: 400, body: { error: "nas.lan → 192.168.1.50 already exists" } }]);
   renderWithProviders(<RewriteForm defaultAnswer="192.168.1.50" onDone={() => {}} onCancel={() => {}} />);
-  await userEvent.type(screen.getByLabelText(/Domain/), "nas.lan");
+  await userEvent.type(screen.getByLabelText(/^Name/), "nas.lan");
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   expect(await screen.findByText("nas.lan → 192.168.1.50 already exists")).toBeInTheDocument();
 });
@@ -68,4 +68,29 @@ test("declining the linked-name question sends nothing", async () => {
   renderWithProviders(<RewriteForm old={linked} onDone={() => {}} onCancel={() => {}} confirmLinked={() => false} />);
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(calls).toHaveLength(0);
+});
+
+test("a short name gets the configured domain added", async () => {
+  const calls = mockFetch([{ status: 200, body: { domain: "nas.lan", answer: "192.168.1.50" } }]);
+  const onDone = vi.fn();
+  renderWithProviders(<RewriteForm domain="lan" defaultAnswer="192.168.1.50" onDone={onDone} onCancel={() => {}} />);
+  expect(screen.getByText(/nas\.lan/)).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText(/^Name/), "nas");
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls[0].body).toEqual({ domain: "nas.lan", answer: "192.168.1.50", confirm: false });
+});
+
+test("a full name is sent as typed", async () => {
+  const calls = mockFetch([{ status: 200, body: { domain: "nas.home.arpa", answer: "192.168.1.50" } }]);
+  renderWithProviders(<RewriteForm domain="lan" defaultAnswer="192.168.1.50" onDone={() => {}} onCancel={() => {}} />);
+  await userEvent.type(screen.getByLabelText(/^Name/), "nas.home.arpa");
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0].body).toEqual({ domain: "nas.home.arpa", answer: "192.168.1.50", confirm: false });
+});
+
+test("a suggested name is pre-filled", () => {
+  renderWithProviders(<RewriteForm domain="lan" defaultName="nas.lan" defaultAnswer="192.168.1.50" onDone={() => {}} onCancel={() => {}} />);
+  expect(screen.getByLabelText(/^Name/)).toHaveValue("nas.lan");
 });

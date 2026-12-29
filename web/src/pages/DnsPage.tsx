@@ -7,7 +7,7 @@ import type { DNSLink, RewriteView } from "../api/types";
 import { RewriteForm } from "../components/RewriteForm";
 import { notifyError, notifyOk } from "../lib/notify";
 
-export function DnsPage() {
+export function DnsPage({ domain }: { domain: string }) {
   const qc = useQueryClient();
   const dns = useDNS();
   const [adding, setAdding] = useState(false);
@@ -100,10 +100,10 @@ export function DnsPage() {
         </Table.Tbody>
       </Table>
       <Modal opened={adding} onClose={() => setAdding(false)} title="Add DNS name">
-        <RewriteForm onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
+        <RewriteForm domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
       </Modal>
       <Modal opened={editing !== null} onClose={() => setEditing(null)} title="Edit DNS name">
-        {editing && <RewriteForm old={editing} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />}
+        {editing && <RewriteForm domain={domain} old={editing} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />}
       </Modal>
     </Stack>
   );

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useKeaSubnets } from "../api/hooks";
 import type { IPEntry, Subnet } from "../api/types";
+import { suggestDnsName } from "../lib/dns";
 import { formatTime } from "../lib/format";
 import { notifyError, notifyOk } from "../lib/notify";
 import { ReservationForm } from "./ReservationForm";
@@ -96,7 +97,7 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
         />
       </Modal>
       <Modal opened={dnsOpen} onClose={() => setDnsOpen(false)} title="Add DNS name">
-        <RewriteForm defaultAnswer={entry.ip} onDone={() => setDnsOpen(false)} onCancel={() => setDnsOpen(false)} />
+        <RewriteForm domain={domain} defaultName={suggestDnsName(entry.label || entry.hostname, domain)} defaultAnswer={entry.ip} onDone={() => setDnsOpen(false)} onCancel={() => setDnsOpen(false)} />
       </Modal>
     </Drawer>
   );
