@@ -269,6 +269,16 @@ func (s *Server) deleteDNS(w http.ResponseWriter, r *http.Request) {
 	respond(w, okResp, s.inv.DeleteDNS(r.Context(), in))
 }
 
+func (s *Server) syncDNSClient(w http.ResponseWriter, r *http.Request) {
+	var in adguard.Rewrite
+	if err := decode(w, r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	res, err := s.inv.SyncDNSClient(r.Context(), in)
+	respond(w, res, err)
+}
+
 func (s *Server) forgetLink(w http.ResponseWriter, r *http.Request) {
 	id, err := idParam(r, "id")
 	if err != nil {

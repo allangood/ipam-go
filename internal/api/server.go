@@ -49,6 +49,7 @@ func New(inv *inventory.Service, a *auth.Auth, static fs.FS) http.Handler {
 			r.Post("/dns", s.createDNS)
 			r.Put("/dns", s.updateDNS)
 			r.Delete("/dns", s.deleteDNS)
+			r.Post("/dns/client", s.syncDNSClient)
 			r.Delete("/dns/links/{id}", s.forgetLink)
 			r.Get("/changelog", s.changelog)
 		})

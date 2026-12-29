@@ -205,6 +205,7 @@ func (f *fakeKea) ConfigWrite(ctx context.Context) error {
 type fakeDNS struct {
 	mu       sync.Mutex
 	rewrites []adguard.Rewrite
+	clients  []adguard.PersistentClient
 	fail     map[string]error
 	calls    []string
 	hook     func() // runs after UpdateRewrite/DeleteRewrite
@@ -274,6 +275,53 @@ func (f *fakeDNS) UpdateRewrite(_ context.Context, old, new adguard.Rewrite) err
 		}
 	}
 	return errors.New("rewrite not found")
+}
+
+func (f *fakeDNS) ListClients(context.Context) ([]adguard.PersistentClient, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("ListClients"); err != nil {
+		return nil, err
+	}
+	return slices.Clone(f.clients), nil
+}
+
+// AddClient and UpdateClient refuse a name another client already has, like AdGuard.
+func (f *fakeDNS) AddClient(_ context.Context, c adguard.PersistentClient) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("AddClient"); err != nil {
+		return err
+	}
+	for _, e := range f.clients {
+		if e.Name == c.Name {
+			return errors.New("client already exists")
+		}
+	}
+	f.clients = append(f.clients, c)
+	return nil
+}
+
+func (f *fakeDNS) UpdateClient(_ context.Context, oldName string, c adguard.PersistentClient) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("UpdateClient"); err != nil {
+		return err
+	}
+	at := -1
+	for i, e := range f.clients {
+		if e.Name == c.Name && e.Name != oldName {
+			return errors.New("client already exists")
+		}
+		if e.Name == oldName {
+			at = i
+		}
+	}
+	if at < 0 {
+		return errors.New("client not found")
+	}
+	f.clients[at] = c
+	return nil
 }
 
 func (f *fakeDNS) has(domain, answer string) bool {
