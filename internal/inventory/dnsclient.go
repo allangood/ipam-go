@@ -34,12 +34,12 @@ func hasIP(c adguard.PersistentClient, ip netip.Addr) bool {
 }
 
 // SyncDNSClient creates or updates the AdGuard client for a rewrite. A client that has the IP is renamed;
-// otherwise a client with the same name gets the IP; otherwise a new client that follows the global settings is created.
-// Every other field of an existing client is kept.
+// otherwise the IP replaces the stale IPs of a client with the same name; otherwise a new client that follows
+// the global settings is created. Every other field of an existing client is kept.
 func (s *Service) SyncDNSClient(ctx context.Context, r adguard.Rewrite) (ClientSyncResult, error) {
 	s.keaMu.Lock()
 	defer s.keaMu.Unlock()
-	_, current, err := s.findRewrite(ctx, r)
+	rewrites, current, err := s.findRewrite(ctx, r)
 	if err != nil {
 		return ClientSyncResult{}, err
 	}
@@ -89,7 +89,7 @@ func (s *Service) SyncDNSClient(ctx context.Context, r adguard.Rewrite) (ClientS
 	case byName >= 0:
 		old := clients[byName]
 		upd := old
-		upd.IDs = append(slices.Clone(old.IDs), ip.String())
+		upd.IDs = replaceStaleIPs(old.IDs, ip, keepIPs(rewrites, current.Domain))
 		res.Name = old.Name
 		return s.updateClient(ctx, old, upd, res)
 	default:
@@ -115,4 +115,37 @@ func (s *Service) updateClient(ctx context.Context, old, upd adguard.PersistentC
 	}
 	res.Action = "updated"
 	return res, nil
+}
+
+// keepIPs returns the IPs that rewrites for domain point to. They belong to the same host and stay on its client.
+func keepIPs(rewrites []adguard.Rewrite, domain string) map[netip.Addr]bool {
+	keep := map[netip.Addr]bool{}
+	for _, rw := range rewrites {
+		if a, err := netip.ParseAddr(rw.Answer); err == nil && strings.EqualFold(rw.Domain, domain) {
+			keep[a.Unmap()] = true
+		}
+	}
+	return keep
+}
+
+// replaceStaleIPs puts ip in place of the IPs of the same family that are not in keep.
+// Other identifiers (MACs, CIDRs, ClientIDs, IPs of the other family) stay where they are.
+func replaceStaleIPs(ids []string, ip netip.Addr, keep map[netip.Addr]bool) []string {
+	out := make([]string, 0, len(ids)+1)
+	placed := false
+	for _, id := range ids {
+		a, err := netip.ParseAddr(id)
+		if err != nil || a.Unmap().Is4() != ip.Is4() || keep[a.Unmap()] && a.Unmap() != ip {
+			out = append(out, id)
+			continue
+		}
+		if !placed { // the first stale IP's slot gets the new IP
+			out = append(out, ip.String())
+			placed = true
+		}
+	}
+	if !placed {
+		out = append(out, ip.String())
+	}
+	return out
 }
