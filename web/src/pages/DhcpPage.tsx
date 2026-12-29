@@ -33,32 +33,34 @@ function LeasesTab({ domain }: { domain: string }) {
   if (leases.data.length === 0) return <Text c="dimmed">No active leases.</Text>;
   return (
     <>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>IP</Table.Th><Table.Th>MAC</Table.Th><Table.Th>Hostname</Table.Th>
-            <Table.Th>Subnet</Table.Th><Table.Th>Expires</Table.Th><Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {leases.data.map((l) => (
-            <Table.Tr key={`${l.subnetId}-${l.ipAddress}`}>
-              <Table.Td><Code>{l.ipAddress}</Code></Table.Td>
-              <Table.Td>{l.hwAddress}</Table.Td>
-              <Table.Td>{l.hostname || "—"}</Table.Td>
-              <Table.Td>{l.subnetId}</Table.Td>
-              <Table.Td>{formatTime(l.expires)}</Table.Td>
-              <Table.Td>
-                {l.reserved ? (
-                  <Badge color="violet" variant="light">Reserved</Badge>
-                ) : (
-                  <Button size="xs" onClick={() => setConvert(l)}>Convert to reserved</Button>
-                )}
-              </Table.Td>
+      <Table.ScrollContainer minWidth={640} type="native">
+        <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>IP</Table.Th><Table.Th>MAC</Table.Th><Table.Th>Hostname</Table.Th>
+              <Table.Th>Subnet</Table.Th><Table.Th>Expires</Table.Th><Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {leases.data.map((l) => (
+              <Table.Tr key={`${l.subnetId}-${l.ipAddress}`}>
+                <Table.Td><Code>{l.ipAddress}</Code></Table.Td>
+                <Table.Td>{l.hwAddress}</Table.Td>
+                <Table.Td>{l.hostname || "—"}</Table.Td>
+                <Table.Td>{l.subnetId}</Table.Td>
+                <Table.Td>{formatTime(l.expires)}</Table.Td>
+                <Table.Td>
+                  {l.reserved ? (
+                    <Badge color="violet" variant="light">Reserved</Badge>
+                  ) : (
+                    <Button size="xs" onClick={() => setConvert(l)}>Convert to reserved</Button>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       <Modal opened={convert !== null} onClose={() => setConvert(null)} title="Convert to reserved">
         {convert && (
           <ReservationForm
@@ -125,50 +127,52 @@ function ReservationsTab({ domain }: { domain: string }) {
         )}
         <Button onClick={() => setAdding(true)}>Add reservation</Button>
       </Group>
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Subnet</Table.Th><Table.Th>Identifier</Table.Th><Table.Th>IP</Table.Th>
-            <Table.Th>Hostname</Table.Th><Table.Th>DNS name</Table.Th><Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {list.data.reservations.map((r) => (
-            <Table.Tr key={`${r.subnetId}-${r.identifierType}-${r.identifier}`}>
-              <Table.Td>{r.subnetId}</Table.Td>
-              <Table.Td>{r.readOnly ? `${r.identifierType} ${r.identifier}` : r.hwAddress}</Table.Td>
-              <Table.Td><Code>{r.ipAddress}</Code></Table.Td>
-              <Table.Td>{r.hostname || "—"}</Table.Td>
-              <Table.Td>
-                <Group gap="xs">
-                  {r.dnsName || "—"}
-                  {r.dnsLinkBroken && <Badge color="red" variant="light">missing in AdGuard</Badge>}
-                </Group>
-              </Table.Td>
-              <Table.Td>
-                {r.readOnly ? (
-                  <Tooltip label={`Identified by ${r.identifierType}, not a MAC address: change it in Kea directly`}>
-                    <Text size="xs" c="dimmed">read-only</Text>
-                  </Tooltip>
-                ) : (
-                  <Group gap="xs" justify="flex-end" wrap="nowrap">
-                    {(!r.dnsName || r.dnsLinkBroken) && (
-                      <Button size="xs" variant="light" onClick={() => attachDns(r)}>
-                        {r.dnsLinkBroken ? "Recreate DNS" : "Add DNS"}
-                      </Button>
-                    )}
-                    {r.dnsName && !r.dnsLinkBroken && (
-                      <Button size="xs" variant="light" onClick={() => setEditingDns(r)}>Edit DNS</Button>
-                    )}
-                    <Button size="xs" variant="default" onClick={() => setEditing(r)}>Edit</Button>
-                    <Button size="xs" color="red" variant="light" onClick={() => remove(r)}>Delete</Button>
-                  </Group>
-                )}
-              </Table.Td>
+      <Table.ScrollContainer minWidth={720} type="native">
+        <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Subnet</Table.Th><Table.Th>Identifier</Table.Th><Table.Th>IP</Table.Th>
+              <Table.Th>Hostname</Table.Th><Table.Th>DNS name</Table.Th><Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {list.data.reservations.map((r) => (
+              <Table.Tr key={`${r.subnetId}-${r.identifierType}-${r.identifier}`}>
+                <Table.Td>{r.subnetId}</Table.Td>
+                <Table.Td>{r.readOnly ? `${r.identifierType} ${r.identifier}` : r.hwAddress}</Table.Td>
+                <Table.Td><Code>{r.ipAddress}</Code></Table.Td>
+                <Table.Td>{r.hostname || "—"}</Table.Td>
+                <Table.Td>
+                  <Group gap="xs">
+                    {r.dnsName || "—"}
+                    {r.dnsLinkBroken && <Badge color="red" variant="light">missing in AdGuard</Badge>}
+                  </Group>
+                </Table.Td>
+                <Table.Td>
+                  {r.readOnly ? (
+                    <Tooltip label={`Identified by ${r.identifierType}, not a MAC address: change it in Kea directly`}>
+                      <Text size="xs" c="dimmed">read-only</Text>
+                    </Tooltip>
+                  ) : (
+                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      {(!r.dnsName || r.dnsLinkBroken) && (
+                        <Button size="xs" variant="light" onClick={() => attachDns(r)}>
+                          {r.dnsLinkBroken ? "Recreate DNS" : "Add DNS"}
+                        </Button>
+                      )}
+                      {r.dnsName && !r.dnsLinkBroken && (
+                        <Button size="xs" variant="light" onClick={() => setEditingDns(r)}>Edit DNS</Button>
+                      )}
+                      <Button size="xs" variant="default" onClick={() => setEditing(r)}>Edit</Button>
+                      <Button size="xs" color="red" variant="light" onClick={() => remove(r)}>Delete</Button>
+                    </Group>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       <Modal opened={adding} onClose={() => setAdding(false)} title="Add reservation">
         <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
       </Modal>
