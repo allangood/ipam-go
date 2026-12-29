@@ -1,37 +1,98 @@
-# Homelab IPAM
+# ipam-go
 
-A small IP address manager for a homelab:
+[![CI](https://github.com/allangood/ipam-go/actions/workflows/ci.yml/badge.svg)](https://github.com/allangood/ipam-go/actions/workflows/ci.yml)
+[![Publish Docker image](https://github.com/allangood/ipam-go/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/allangood/ipam-go/actions/workflows/docker-publish.yml)
 
-- **IP Map**: every address of a subnet, from a ping scan plus Kea's leases and reservations and AdGuard's DNS names, shown as reserved, DHCP, fixed, offline or free.
-- **DHCP**: Kea leases and reservations. Create, edit and delete reservations, or "Convert to reserved" from a lease. Changes are saved to `kea-dhcp4.conf` with `config-write`.
-- **DNS**: AdGuard Home DNS rewrites. List, add, edit and delete them. A reservation can carry a DNS name, kept in step with it.
+A small IP address manager for a homelab. It brings together **ISC Kea** (DHCPv4), **AdGuard Home** (DNS) and a **ping scan**, so every address on your network is in one place: what is reserved, what is leased, what answers, and which name points to it.
 
-One Go binary serves the API and the web app, with one admin login. The app's own state (subnets, scan results, notes, change log) lives in SQLite under `/data`.
+One Go binary serves the API and the web app, with a single admin login. It runs as one small container (about 25 MB).
 
-## Run it
+## Features
 
-```sh
-cp ipam.env.example ipam.env   # then edit it
-docker compose up -d --build   # Podman: podman-compose up -d --build
+- **IP Map**: every address of a subnet, from a ping scan plus Kea's leases and reservations and AdGuard's DNS names. Each one shows as *reserved*, *DHCP*, *fixed*, *offline* or *free*. Filter, search, add a label or a note, and "Convert to reserved" in one click.
+- **DHCP**: Kea's leases and reservations. Create, edit and delete reservations. Changes go into Kea's memory and are saved to `kea-dhcp4.conf` with `config-write`. A backup is taken first, and if saving fails, the change is undone.
+- **DNS**: AdGuard Home DNS rewrites. List, add, edit and delete them. A reservation can carry a DNS name (one is suggested from the hostname). When the reservation moves or is deleted, the app asks whether to move or delete the name too. Exact duplicates are refused.
+- **Subnets**: import them from Kea, or add your own. Turn background scans on or off for each one.
+- **Change log**: every change the app made, newest first.
+
+Safety: the app warns before a reservation lands inside a DHCP pool or on an address that is in use, and asks you to confirm. Reservations it can't safely edit (client-id, DUID and similar) are shown read-only. Extra settings on a reservation, such as `option-data`, are kept when it is edited.
+
+## How it works
+
+```
+             browser
+                │  HTTP, session cookie
+        ┌───────▼────────┐
+        │    ipam-go     │  SQLite in /data: subnets, scan results,
+        │  (one binary)  │  notes, DNS links, change log, Kea backups
+        └──┬─────────┬───┘
+ Basic Auth│         │Basic Auth           ICMP ping
+  ┌────────▼───┐ ┌───▼───────────┐   ┌──────────────────┐
+  │ Kea DHCPv4 │ │ AdGuard Home  │   │ your LAN subnets │
+  │ control API│ │ /control/...  │   └──────────────────┘
+  └────────────┘ └───────────────┘
 ```
 
-Open `http://<host>:8080` and sign in with `IPAM_ADMIN_USER` / `IPAM_ADMIN_PASSWORD`. Then go to **Subnets → Import from Kea**.
+Kea remains the source of truth for leases and reservations, and AdGuard for DNS rewrites. The app's own database only holds what neither of them knows: scan results, labels and notes, which DNS name belongs to which reservation, and the change log.
+
+## Quick start
+
+1. Prepare Kea (see [Kea prerequisites](#kea-prerequisites)). AdGuard Home only needs its admin login.
+2. Create the configuration:
+   ```sh
+   cp ipam.env.example ipam.env   # then edit it: addresses, passwords, admin login
+   ```
+3. Start it, with either the published image or a local build:
+
+   **Published image** (Docker Hub, built by CI from `main` and from version tags):
+   ```yaml
+   # docker-compose.yml
+   services:
+     ipam:
+       image: <dockerhub-user>/ipam-go:latest   # or a version, e.g. :1.0
+       restart: unless-stopped
+       ports: ["8080:8080"]
+       env_file: ipam.env
+       volumes: ["./data:/data"]
+       cap_add: [NET_RAW]   # ICMP ping for the IP scan
+   ```
+   ```sh
+   docker compose up -d
+   ```
+
+   **Build it yourself** with the `docker-compose.yml` in this repository:
+   ```sh
+   docker compose up -d --build   # Podman: podman-compose up -d --build
+   ```
+4. Open `http://<host>:8080`, sign in with `IPAM_ADMIN_USER` / `IPAM_ADMIN_PASSWORD`, and go to **Subnets → Import from Kea**.
+
+The status dots in the header show whether Kea, AdGuard and the scanner are reachable.
+
+## Configuration
+
+All settings are environment variables, usually from `ipam.env`. That file is git-ignored because it holds passwords.
 
 | Variable | Default | |
 |---|---|---|
-| `IPAM_LISTEN` | `:8080` | |
+| `IPAM_LISTEN` | `:8080` | address and port to listen on |
 | `IPAM_DATA_DIR` | `/data` | SQLite database and Kea config backups |
 | `IPAM_ADMIN_USER`, `IPAM_ADMIN_PASSWORD` | required | the app's login |
-| `KEA_URL`, `KEA_USER`, `KEA_PASSWORD` | required | Kea control socket and its Basic Auth. `KEA_URL` must not contain `user:pass@`: the app refuses it, put the credentials in `KEA_USER` / `KEA_PASSWORD` |
-| `KEA_SERVICE` | empty | `dhcp4` only when going through `kea-ctrl-agent` |
+| `KEA_URL`, `KEA_USER`, `KEA_PASSWORD` | required | Kea control socket and its Basic Auth. `KEA_URL` must not contain `user:pass@`: the app refuses it, so put the credentials in `KEA_USER` / `KEA_PASSWORD` |
+| `KEA_SERVICE` | empty | set to `dhcp4` only when going through `kea-ctrl-agent` |
 | `ADGUARD_URL`, `ADGUARD_USER`, `ADGUARD_PASSWORD` | required | AdGuard Home web address and login. Same rule: no `user:pass@` in the URL |
 | `DNS_DOMAIN` | `lan` | suggested DNS names are `<hostname>.<domain>` |
 | `SCAN_INTERVAL` | `5m` | background scans; minimum `30s`, or `0` to turn them off |
-| `KEA_BACKUP_KEEP` | `20` | Kea config backups kept in `/data/kea-backups` (minimum `1`; files are written `0600` because Kea's config can contain database passwords) |
+| `KEA_BACKUP_KEEP` | `20` | Kea config backups kept in `/data/kea-backups`; minimum `1`. Files are written `0600`, because Kea's config can contain database passwords |
 
-The container needs `NET_RAW` (already in `docker-compose.yml`) to ping. The image runs as root with only `NET_RAW` added, because file capabilities on a non-root binary are unreliable under rootless Podman. Rootless Podman may still end up using unprivileged ping, which works too. Without it the app tries unprivileged ping, which works when the host's `net.ipv4.ping_group_range` includes the container's group. The status dots in the header tell you if neither works. Scans reach your LAN through the container's normal outbound network, so no host networking is needed. Subnets larger than /22 are not scanned.
+### Ping and container privileges
 
-The connection to Kea and AdGuard is plain HTTP with Basic Auth: meant for a trusted home network.
+The container needs `NET_RAW` to ping (already set in the compose file). The image runs as root with only `NET_RAW` added, because file capabilities on a non-root binary are unreliable under rootless Podman. If raw sockets aren't available, the app falls back to unprivileged ICMP. That works when the host's `net.ipv4.ping_group_range` includes the container's group, and is what rootless Podman usually ends up using. Scans go out through the container's normal network, so no host networking is needed. Subnets larger than /22 are not scanned.
+
+### Security
+
+- Passwords for Kea and AdGuard are never logged or returned by the API.
+- Only a SHA-256 hash of each session token is stored. Sign-in attempts are rate-limited, and cookies are `SameSite=Strict`.
+- The connection to Kea and AdGuard is plain HTTP with Basic Auth. The app itself serves plain HTTP too, so it is meant for a trusted home network. Put a reverse proxy with TLS in front of it if it has to cross anything else.
 
 ## Kea prerequisites
 
@@ -81,10 +142,10 @@ None beyond an admin login: the app uses AdGuard's web API (`/control/rewrite/*`
 
 ## Development
 
-Needs Go 1.26 or newer (`go.mod` sets the floor; the image builds with Go 1.27), Node 24, and Docker or Podman. The frontend uses the latest majors (React 19, Mantine 9, Vite 8, TypeScript 7); `web/package-lock.json` is committed and the image build uses `npm ci`.
+Needs Go 1.26 or newer (`go.mod` sets the minimum; the image builds with Go 1.27), Node 24, and Docker or Podman. The frontend is React 19 with Mantine, TanStack Query and Vite (versions in `web/package.json`). `web/package-lock.json` is committed and the image build uses `npm ci`.
 
 ```sh
-make dev-up            # Kea 3.2 on 127.0.0.1:18000, AdGuard on 127.0.0.1:13000, with sample data
+make dev-up            # Kea 3.2 on 127.0.0.1:18000 and AdGuard on 127.0.0.1:13000, with sample data
                        # Podman: make COMPOSE=podman-compose dev-up
 make web               # build the frontend once (the Go binary embeds web/dist)
 make run-dev           # the app on http://127.0.0.1:8080 (admin / admin)
@@ -93,5 +154,42 @@ make test              # Go and frontend tests
 make dev-down
 ```
 
-No `make`? The targets are short; read the `Makefile` and run the commands by hand. The Go race detector needs gcc, so without it run the tests in a container:
+The passwords in `dev/` (`dev/ipam.env`, `dev/kea/ipam.pass`) only work against these local test containers. Don't reuse them.
+
+No `make`? The targets are short, so read the `Makefile` and run the commands by hand. The Go race detector needs gcc. Without gcc, run the tests in a container:
 `podman run --rm -v "$PWD":/src:Z -w /src docker.io/library/golang:1.27 sh -c 'go test -race ./internal/...'`
+
+### Project layout
+
+```
+cmd/ipam/            main: configuration, wiring, HTTP server, shutdown
+internal/config/     environment variables and their checks
+internal/kea/        Kea control API client (leases, reservations, config-write)
+internal/adguard/    AdGuard Home rewrite API client
+internal/scanner/    ICMP ping sweeps
+internal/inventory/  the logic: IP map, reservations with rollback, DNS links, scans
+internal/store/      SQLite database and migrations
+internal/auth/       admin login, sessions, rate limit
+internal/api/        HTTP handlers and JSON errors
+web/                 React app (embedded into the binary from web/dist)
+dev/                 local Kea and AdGuard containers with sample data
+docs/superpowers/    design spec and implementation plan
+```
+
+## CI and releases
+
+GitHub Actions runs two workflows:
+
+- **CI** (`.github/workflows/ci.yml`), on every pull request and push to `main`. It covers `gofmt`, `go vet`, Go tests with the race detector and a Go build, then the frontend tests, type check and production build.
+- **Publish Docker image** (`.github/workflows/docker-publish.yml`) builds the image and pushes it to Docker Hub as `<DOCKER_USERNAME>/ipam-go`:
+
+  | Trigger | Tags |
+  |---|---|
+  | push to `main` | `latest`, `main`, `sha-<commit>` |
+  | tag `v1.2.3` | `1.2.3`, `1.2`, `sha-<commit>` |
+
+  It needs two repository secrets (Settings → Secrets and variables → Actions): `DOCKER_USERNAME`, and `DOCKER_PASSWORD`, a Docker Hub access token with read and write access.
+
+To release, create and push a version tag: `git tag v1.0.0 && git push origin v1.0.0`.
+
+Dependabot (`.github/dependabot.yml`) opens weekly update PRs for Go modules, npm packages, base images and GitHub Actions.

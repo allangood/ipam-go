@@ -1,0 +1,40 @@
+# Weekly dependency updates. Minor and patch bumps arrive as one PR per
+# ecosystem; major bumps get their own PR so they can be reviewed alone.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        update-types: [minor, patch]
+    ignore:
+      # Node majors move together with node-version in ci.yml, and odd
+      # majors are not LTS.
+      - dependency-name: node
+        update-types: [version-update:semver-major]

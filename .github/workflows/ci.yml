@@ -1,0 +1,72 @@
+# Lints, tests and builds the Go backend and the React frontend on the runner
+# itself. The Docker image is built and published by docker-publish.yml.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      # The binary embeds web/dist (//go:embed in web/embed.go). The frontend
+      # job builds the real one; a placeholder is enough to vet and test Go.
+      - name: Placeholder frontend
+        run: mkdir -p web/dist && echo '<!doctype html>' > web/dist/index.html
+
+      - name: Format
+        run: |
+          unformatted="$(gofmt -l cmd internal web/embed.go)"
+          if [ -n "$unformatted" ]; then printf '%s\n' "$unformatted"; exit 1; fi
+
+      - name: Vet
+        run: go vet ./...
+
+      # The runner has gcc, so the race detector runs here.
+      - name: Test
+        run: go test -race ./...
+
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath -o bin/ipam ./cmd/ipam
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Test
+        run: npm test -- --run
+
+      # Type-checks (tsc --noEmit) and builds; the production image runs this build.
+      - name: Build
+        run: npm run build
