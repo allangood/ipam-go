@@ -36,5 +36,5 @@ updates:
     ignore:
       # Node majors move together with node-version in ci.yml, and odd
       # majors are not LTS.
-      - dependency-name: node
+      - dependency-name: library/node   # the Dockerfile pulls docker.io/library/node
         update-types: [version-update:semver-major]
