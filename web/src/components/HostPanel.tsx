@@ -3,10 +3,10 @@ import { Alert, Button, Drawer, Group, Modal, Stack, Text, TextInput, Textarea }
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useKeaSubnets } from "../api/hooks";
-import type { IPEntry, Subnet } from "../api/types";
+import type { IPEntry, MutationResult, Subnet } from "../api/types";
 import { suggestDnsName } from "../lib/dns";
 import { formatTime } from "../lib/format";
-import { notifyError, notifyOk } from "../lib/notify";
+import { notifyError, notifyOk, notifyWarn } from "../lib/notify";
 import { ReservationForm } from "./ReservationForm";
 import { RewriteForm } from "./RewriteForm";
 import { StatusBadge } from "./StatusBadge";
@@ -52,6 +52,23 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
     onError: (e) => notifyError(e),
   });
 
+  async function unreserve(keaSubnetId: number, e: IPEntry) {
+    if (!window.confirm(`Remove the reservation ${e.ip} for ${e.mac}? The device keeps its address until its lease runs out.`)) return;
+    const names = e.dnsNames ?? [];
+    const deleteDns = names.length > 0 && window.confirm(`Also delete its DNS name (${names.join(", ")})?`);
+    try {
+      const res = await api<MutationResult>("DELETE", `/reservations/${keaSubnetId}/${encodeURIComponent(e.mac)}`, {
+        expectedIpAddress: e.ip,
+        deleteDns,
+      });
+      await qc.invalidateQueries();
+      if (res.dnsError) notifyWarn("Reservation removed, but the DNS name was not", res.dnsError);
+      else notifyOk("Reservation removed");
+    } catch (err) {
+      notifyError(err, "Removing the reservation failed");
+    }
+  }
+
   if (!entry) return null;
   return (
     <Drawer opened onClose={onClose} position="right" size="md" title={<Text fw={600}>{entry.ip}</Text>}>
@@ -92,6 +109,14 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
               {keaError && <Text size="xs" c="dimmed">Unavailable while Kea can't be reached: {keaError}</Text>}
             </>
           ))}
+        {entry.status === "reserved" && subnet.keaSubnetId !== null && entry.mac && (
+          <>
+            <Button color="red" variant="light" onClick={() => void unreserve(subnet.keaSubnetId as number, entry)} disabled={!!keaError}>
+              Remove reservation
+            </Button>
+            {keaError && <Text size="xs" c="dimmed">Unavailable while Kea can't be reached: {keaError}</Text>}
+          </>
+        )}
         <Button variant="light" onClick={() => setDnsOpen(true)} disabled={!!dnsError}>Add DNS name</Button>
         {dnsError && <Text size="xs" c="dimmed">Unavailable while AdGuard can't be reached: {dnsError}</Text>}
 
