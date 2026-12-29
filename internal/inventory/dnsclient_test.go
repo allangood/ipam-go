@@ -125,3 +125,31 @@ func TestSyncDNSClientFailures(t *testing.T) {
 		t.Fatalf("change log %v", got)
 	}
 }
+
+// A client found by name has a stale IP: the stale IP is replaced, other identifiers stay.
+func TestSyncDNSClientReplacesStaleIP(t *testing.T) {
+	e := clientEnv(t)
+	e.dns.clients = []adguard.PersistentClient{{Name: "nas", IDs: []string{"aa:bb:cc:dd:ee:ff", "192.168.1.40", "fd00::40", "10.0.0.0/8"}}}
+	res, err := e.svc.SyncDNSClient(ctx, adguard.Rewrite{Domain: "nas.lan", Answer: "192.168.1.50"})
+	if err != nil || res.Action != "updated" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	want := []string{"aa:bb:cc:dd:ee:ff", "192.168.1.50", "fd00::40", "10.0.0.0/8"}
+	if ids := e.dns.clients[0].IDs; !slices.Equal(ids, want) {
+		t.Fatalf("ids %v, want %v", ids, want)
+	}
+}
+
+// Two rewrites for one name share one client: syncing one keeps the other's IP.
+func TestSyncDNSClientKeepsIPsOfSameName(t *testing.T) {
+	e := clientEnv(t)
+	e.dns.rewrites = append(e.dns.rewrites, adguard.Rewrite{Domain: "nas.lan", Answer: "192.168.1.51"})
+	e.dns.clients = []adguard.PersistentClient{{Name: "nas", IDs: []string{"192.168.1.50", "192.168.1.40"}}}
+	if _, err := e.svc.SyncDNSClient(ctx, adguard.Rewrite{Domain: "nas.lan", Answer: "192.168.1.51"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"192.168.1.50", "192.168.1.51"}
+	if ids := e.dns.clients[0].IDs; !slices.Equal(ids, want) {
+		t.Fatalf("ids %v, want %v", ids, want)
+	}
+}
