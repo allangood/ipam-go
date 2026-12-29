@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo.svg" alt="ipam-go" width="400">
+  </picture>
+</p>
+
 # ipam-go
 
 [![CI](https://github.com/allangood/ipam-go/actions/workflows/ci.yml/badge.svg)](https://github.com/allangood/ipam-go/actions/workflows/ci.yml)

@@ -26,7 +26,10 @@ export function Layout({ user, children }: { user: string; children: ReactNode }
     <AppShell header={{ height: 56 }} navbar={{ width: 200, breakpoint: "sm" }} padding="md">
       <AppShell.Header>
         <Group h="100%" px="md" justify="space-between">
-          <Title order={4}>Homelab IPAM</Title>
+          <Group gap="xs" wrap="nowrap">
+            <img src="/favicon.svg" alt="" width={28} height={28} />
+            <Title order={4}>Homelab IPAM</Title>
+          </Group>
           <Group>
             <StatusDots />
             <Button size="xs" variant="default" loading={fetching} onClick={() => void qc.invalidateQueries()}>
