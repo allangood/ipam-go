@@ -10,12 +10,12 @@ export function StatusDots() {
     ["Scanner", data?.scanner],
   ];
   return (
-    <Group gap="md">
+    <Group gap="sm" wrap="nowrap">
       {items.map(([name, s]) => (
         <Tooltip key={name} label={s?.detail || "checking…"} multiline maw={360}>
-          <Group gap={4}>
+          <Group gap={4} wrap="nowrap" aria-label={name}>
             <ColorSwatch size={10} color={!s ? "gray" : s.ok ? "teal" : "red"} />
-            <Text size="sm">{name}</Text>
+            <Text size="sm" visibleFrom="sm">{name}</Text>
           </Group>
         </Tooltip>
       ))}

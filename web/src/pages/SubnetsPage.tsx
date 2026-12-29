@@ -74,31 +74,33 @@ export function SubnetsPage() {
           Import from Kea
         </Button>
       </Group>
-      <Table striped>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>CIDR</Table.Th><Table.Th>Name</Table.Th><Table.Th>Kea subnet</Table.Th><Table.Th>Scan</Table.Th><Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {subnets.data.map((s) => (
-            <Table.Tr key={s.id}>
-              <Table.Td><Code>{s.cidr}</Code></Table.Td>
-              <Table.Td>{s.name || "—"}</Table.Td>
-              <Table.Td>{s.keaSubnetId ?? "—"}</Table.Td>
-              <Table.Td>
-                <Switch checked={s.scanEnabled} onChange={(e) => void update(s, { scanEnabled: e.currentTarget.checked })} />
-              </Table.Td>
-              <Table.Td>
-                <Group gap="xs" justify="flex-end" wrap="nowrap">
-                  <Button size="xs" variant="default" onClick={() => rename(s)}>Rename</Button>
-                  <Button size="xs" color="red" variant="light" onClick={() => remove(s)}>Remove</Button>
-                </Group>
-              </Table.Td>
+      <Table.ScrollContainer minWidth={560} type="native">
+        <Table striped>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>CIDR</Table.Th><Table.Th>Name</Table.Th><Table.Th>Kea subnet</Table.Th><Table.Th>Scan</Table.Th><Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {subnets.data.map((s) => (
+              <Table.Tr key={s.id}>
+                <Table.Td><Code>{s.cidr}</Code></Table.Td>
+                <Table.Td>{s.name || "—"}</Table.Td>
+                <Table.Td>{s.keaSubnetId ?? "—"}</Table.Td>
+                <Table.Td>
+                  <Switch checked={s.scanEnabled} onChange={(e) => void update(s, { scanEnabled: e.currentTarget.checked })} />
+                </Table.Td>
+                <Table.Td>
+                  <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    <Button size="xs" variant="default" onClick={() => rename(s)}>Rename</Button>
+                    <Button size="xs" color="red" variant="light" onClick={() => remove(s)}>Remove</Button>
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       <Paper withBorder p="md" maw={480}>
         <form onSubmit={add}>
           <Stack>

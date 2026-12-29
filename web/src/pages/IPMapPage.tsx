@@ -53,9 +53,11 @@ export function IPMapPage({ domain }: { domain: string }) {
   return (
     <Stack>
       <Group justify="space-between">
-        <Group>
+        <Group wrap="nowrap" w={{ base: "100%", sm: "auto" }}>
           <Select
-            w={300}
+            w={{ base: "auto", sm: 300 }}
+            flex={{ base: 1, sm: "none" }}
+            miw={0}
             data={subnets.data.map((s) => ({ value: String(s.id), label: s.name ? `${s.name} (${s.cidr})` : s.cidr }))}
             value={selectedId !== null ? String(selectedId) : null}
             onChange={(v) => {
@@ -66,7 +68,7 @@ export function IPMapPage({ domain }: { domain: string }) {
             }}
             allowDeselect={false}
           />
-          <Button onClick={() => selectedId !== null && scan.mutate(selectedId)} loading={scan.isPending}>
+          <Button onClick={() => selectedId !== null && scan.mutate(selectedId)} loading={scan.isPending} style={{ flexShrink: 0 }}>
             Scan now
           </Button>
         </Group>
@@ -90,7 +92,7 @@ export function IPMapPage({ domain }: { domain: string }) {
             ))}
           </Group>
         </Chip.Group>
-        <TextInput w={300} placeholder="Search IP, MAC, name, note…" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+        <TextInput w={{ base: "100%", sm: 300 }} placeholder="Search IP, MAC, name, note…" value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
       </Group>
       {map.isError ? (
         <Alert color="red">{describeError(map.error)}</Alert>

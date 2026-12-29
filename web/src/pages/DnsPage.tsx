@@ -64,41 +64,43 @@ export function DnsPage({ domain }: { domain: string }) {
           </Stack>
         </Alert>
       )}
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th>Domain</Table.Th><Table.Th>Answer</Table.Th><Table.Th>Linked to</Table.Th><Table.Th />
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {dns.data.rewrites.map((rw) => (
-            <Table.Tr key={`${rw.domain}|${rw.answer}`}>
-              <Table.Td>
-                <Group gap="xs">
-                  {rw.domain}
-                  {rw.enabled === false && <Badge color="gray" variant="light">disabled in AdGuard</Badge>}
-                </Group>
-              </Table.Td>
-              <Table.Td><Code>{rw.answer}</Code></Table.Td>
-              <Table.Td>
-                {rw.link ? (
-                  <Tooltip label={`Kea subnet ${rw.link.keaSubnetId}`}>
-                    <Badge variant="light">reservation {rw.link.hwAddress}</Badge>
-                  </Tooltip>
-                ) : (
-                  "—"
-                )}
-              </Table.Td>
-              <Table.Td>
-                <Group gap="xs" justify="flex-end" wrap="nowrap">
-                  <Button size="xs" variant="default" onClick={() => setEditing(rw)}>Edit</Button>
-                  <Button size="xs" color="red" variant="light" onClick={() => remove(rw)}>Delete</Button>
-                </Group>
-              </Table.Td>
+      <Table.ScrollContainer minWidth={560} type="native">
+        <Table striped highlightOnHover>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th>Domain</Table.Th><Table.Th>Answer</Table.Th><Table.Th>Linked to</Table.Th><Table.Th />
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {dns.data.rewrites.map((rw) => (
+              <Table.Tr key={`${rw.domain}|${rw.answer}`}>
+                <Table.Td>
+                  <Group gap="xs">
+                    {rw.domain}
+                    {rw.enabled === false && <Badge color="gray" variant="light">disabled in AdGuard</Badge>}
+                  </Group>
+                </Table.Td>
+                <Table.Td><Code>{rw.answer}</Code></Table.Td>
+                <Table.Td>
+                  {rw.link ? (
+                    <Tooltip label={`Kea subnet ${rw.link.keaSubnetId}`}>
+                      <Badge variant="light">reservation {rw.link.hwAddress}</Badge>
+                    </Tooltip>
+                  ) : (
+                    "—"
+                  )}
+                </Table.Td>
+                <Table.Td>
+                  <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    <Button size="xs" variant="default" onClick={() => setEditing(rw)}>Edit</Button>
+                    <Button size="xs" color="red" variant="light" onClick={() => remove(rw)}>Delete</Button>
+                  </Group>
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
       <Modal opened={adding} onClose={() => setAdding(false)} title="Add DNS name">
         <RewriteForm domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
       </Modal>
