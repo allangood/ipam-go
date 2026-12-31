@@ -28,6 +28,7 @@ export const cssVariables: CSSVariablesResolver = () => ({
     "--app-bg": "#f4f6fb",
     "--app-surface": "#ffffff",
     "--app-border": "#dfe4ee",
+    "--mantine-color-teal-light-color": "#066649", // teal.9 is just short of 4.5:1 on its light background
     "--mantine-color-dimmed": "#5c677d",
     "--mantine-color-placeholder": "#5c677d",
   },

@@ -12,7 +12,7 @@ import { useScreen } from "../lib/screen";
 import { nextSort } from "../lib/table";
 
 const columns: Column<Change>[] = [
-  { key: "action", label: "Action", priority: "title", render: (c) => c.action },
+  { key: "action", label: "Action", priority: "title", render: (c) => <span className="nowrap">{c.action}</span> },
   { key: "time", label: "Time", priority: "always", render: (c) => formatTime(c.time) },
   { key: "target", label: "Target", priority: "always", render: (c) => c.target },
   { key: "result", label: "Result", priority: "always", render: (c) => <Badge color={c.result === "ok" ? "teal" : "red"}>{c.result === "ok" ? "OK" : "Error"}</Badge> },

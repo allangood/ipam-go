@@ -46,7 +46,7 @@ export function FilterBar<K extends string>({ search, onSearch, placeholder, fil
         </Button>
       </Group>
       {note}
-      <Drawer opened={open} onClose={sheet.close} position="bottom" size="auto" title={<Text fw={650}>Filter and sort</Text>}>
+      <Drawer opened={open} onClose={sheet.close} position="bottom" classNames={{ content: "sheet" }} closeButtonProps={{ "aria-label": "Close" }} title={<Text fw={650}>Filter and sort</Text>}>
         <Stack pb="env(safe-area-inset-bottom)">
           {filters}
           <Select label="Sort by" data={sortOptions} value={key} onChange={(v) => v && onSort({ key: v as K, dir })} allowDeselect={false} />

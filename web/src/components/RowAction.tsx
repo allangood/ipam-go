@@ -19,7 +19,7 @@ export function RowAction({ label, icon: Icon, onClick, tooltip = label, color =
   return (
     <Tooltip label={tooltip} multiline maw={300}>
       <span style={{ display: "inline-flex" }}>
-        <ActionIcon variant="subtle" size={32} color={color} aria-label={label} disabled={disabled} loading={loading} onClick={onClick}>
+        <ActionIcon variant="subtle" size={32} color={color} c={color === "red" && !disabled ? "red" : undefined} aria-label={label} disabled={disabled} loading={loading} onClick={onClick}>
           <Icon />
         </ActionIcon>
       </span>
@@ -59,7 +59,7 @@ export function RowActionList({ items, name }: { items: RowActionItem[]; name: s
       </Menu.Target>
       <Menu.Dropdown>
         {items.map(({ label, icon: Icon, onClick, blocked, danger }) => (
-          <Menu.Item key={label} mih={44} leftSection={<Icon />} color={danger ? "red" : undefined} disabled={!!blocked} onClick={onClick}>
+          <Menu.Item key={label} mih={44} leftSection={<Icon />} c={danger && !blocked ? "red" : undefined} disabled={!!blocked} onClick={onClick}>
             {label}
             {blocked && <Text size="xs">{blocked}</Text>}
           </Menu.Item>
