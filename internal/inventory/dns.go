@@ -79,7 +79,7 @@ func (s *Service) checkRewrite(ctx context.Context, in RewriteInput, existing []
 	}
 	answer := strings.TrimSpace(in.Answer)
 	if answer == "" || strings.ContainsAny(answer, " \t") {
-		return adguard.Rewrite{}, nil, invalid("the answer must be an IP address or a host name, without spaces")
+		return adguard.Rewrite{}, nil, invalid(`"Points to" must be an IP address or a host name, without spaces`)
 	}
 	var warnings []string
 	for _, e := range existing {
@@ -90,7 +90,7 @@ func (s *Service) checkRewrite(ctx context.Context, in RewriteInput, existing []
 			return adguard.Rewrite{}, nil, invalid("%s → %s already exists", domain, answer)
 		}
 		if strings.EqualFold(e.Domain, domain) {
-			warnings = append(warnings, fmt.Sprintf("%s already points to %s; AdGuard will return both answers.", domain, e.Answer))
+			warnings = append(warnings, fmt.Sprintf("%s already points to %s; AdGuard will return both.", domain, e.Answer))
 		}
 	}
 	if ip, err := netip.ParseAddr(answer); err == nil && ip.Is4() {

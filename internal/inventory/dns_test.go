@@ -73,6 +73,9 @@ func TestCreateDNSWarnings(t *testing.T) {
 	for _, bad := range []RewriteInput{{Domain: "bad name", Answer: "1.2.3.4"}, {Domain: "x.lan", Answer: ""}, {Domain: "x.lan", Answer: "a b"}} {
 		_, err := e.svc.CreateDNS(ctx, bad)
 		wantErr[*ValidationError](t, err)
+		if bad.Domain == "x.lan" && !strings.HasPrefix(err.Error(), `"Points to" must be`) { // the form's label
+			t.Errorf("answer %q: message = %q", bad.Answer, err)
+		}
 	}
 }
 

@@ -53,7 +53,7 @@ test("search and sort narrow and order the list", async () => {
   expect(screen.queryByText("192.168.1.50")).not.toBeInTheDocument();
   expect(screen.getByText("1 of 2 shown")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
-  await userEvent.click(screen.getByRole("button", { name: /Domain/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Name" }));
   const domains = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
   expect(domains).toEqual(["proxy.lan", "nas.lan"]);
 });
@@ -78,4 +78,12 @@ test("deleting a linked name says which reservation uses it, and Cancel keeps it
   expect(await screen.findByText(/belongs to the reservation for aa:bb:cc:00:00:01/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(calls.every((c) => c.method === "GET")).toBe(true);
+});
+
+test("the list says what a name points to, in the same words as the form", async () => {
+  mockFetch(() => list);
+  renderWithProviders(<DnsPage domain="lan" />);
+  await screen.findByText("proxy.lan");
+  expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Name", "Points to", "Linked to", "Actions"]);
+  expect(screen.getByPlaceholderText("Search name, IP, MAC…")).toBeInTheDocument();
 });

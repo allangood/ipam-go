@@ -69,7 +69,7 @@ export function RewriteForm({ old, domain = "", defaultName, defaultAnswer, onDo
           onChange={(e) => setName(e.currentTarget.value)}
           required
         />
-        <TextInput label="Answer" description="An IP address, or a host name for CNAME-style rewrites" value={answer} onChange={(e) => setAnswer(e.currentTarget.value)} required />
+        <TextInput label="Points to" description="An IP address, or another name such as nas.lan" value={answer} onChange={(e) => setAnswer(e.currentTarget.value)} required />
         {error && <Alert color="red">{error}</Alert>}
         <FormActions submit={old ? "Save" : "Add"} onCancel={onCancel} busy={busy} />
       </Stack>
