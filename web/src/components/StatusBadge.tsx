@@ -4,7 +4,7 @@ import { statusColor, statusLabel } from "../lib/status";
 
 export function StatusBadge({ status }: { status: Status }) {
   return (
-    <Badge color={statusColor[status]} variant="light">
+    <Badge color={statusColor[status]}>
       {statusLabel[status]}
     </Badge>
   );

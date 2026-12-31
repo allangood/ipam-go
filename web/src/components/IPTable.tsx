@@ -1,14 +1,18 @@
-import { Code, Table, Text } from "@mantine/core";
+import { useState, type ReactNode } from "react";
+import { Badge, Group, Text, UnstyledButton } from "@mantine/core";
 import type { IPEntry } from "../api/types";
 import { formatTime } from "../lib/format";
+import { groupFree, type MapRow } from "../lib/freeRuns";
 import { STATUSES } from "../lib/status";
-import { ipToNumber, sortRows, timeSortValue } from "../lib/table";
+import { ipToNumber, sortRows, timeSortValue, type Sort } from "../lib/table";
+import { DataList, type Column } from "./DataList";
+import { CollapseIcon, ExpandIcon } from "./icons";
+import { EmptyState } from "./PageParts";
 import { StatusBadge } from "./StatusBadge";
-import { SortTh, useSort } from "./TableTools";
 
-type Key = "ip" | "status" | "ping" | "mac" | "hostname" | "dns" | "lastSeen" | "label";
+export type IPKey = "ip" | "status" | "ping" | "mac" | "hostname" | "dns" | "lastSeen" | "label";
 
-const sortBy: Record<Key, (e: IPEntry) => string | number | null> = {
+const sortBy: Record<IPKey, (e: IPEntry) => string | number | null> = {
   ip: (e) => ipToNumber(e.ip),
   status: (e) => STATUSES.indexOf(e.status),
   ping: (e) => (e.alive ? e.rttMs : null),
@@ -19,39 +23,45 @@ const sortBy: Record<Key, (e: IPEntry) => string | number | null> = {
   label: (e) => e.label,
 };
 
-export function IPTable({ entries, onSelect }: { entries: IPEntry[]; onSelect: (e: IPEntry) => void }) {
-  const { sort, toggle } = useSort<Key>({ key: "ip", dir: "asc" });
-  if (entries.length === 0) return <Text c="dimmed">No addresses match.</Text>;
+const col = (key: IPKey, label: string, priority: Column<MapRow>["priority"], show: (e: IPEntry) => ReactNode): Column<MapRow> =>
+  ({ key, label, priority, render: (r) => (r.kind === "entry" ? show(r.entry) : null) });
+
+export const ipColumns: Column<MapRow>[] = [
+  col("ip", "IP", "title", (e) => <span className="mono">{e.ip}</span>),
+  col("status", "Status", "always", (e) => <StatusBadge status={e.status} />),
+  col("hostname", "Hostname", "always", (e) => e.hostname),
+  col("dns", "DNS names", "always", (e) => (e.dnsNames ?? []).join(", ")),
+  col("mac", "MAC", "always", (e) => e.mac && <span className="mono">{e.mac}</span>),
+  col("ping", "Ping", "wide", (e) => e.alive && e.rttMs !== null && `${e.rttMs.toFixed(1)} ms`),
+  col("lastSeen", "Last seen", "wide", (e) => e.lastSeen && formatTime(e.lastSeen)),
+  col("label", "Label", "wide", (e) => e.label),
+];
+
+interface Props { entries: IPEntry[]; searching: boolean; sort: Sort<IPKey> | null; onSort: (k: IPKey) => void; onSelect: (e: IPEntry) => void }
+
+export function IPTable({ entries, searching, sort, onSort, onSelect }: Props) {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  if (entries.length === 0) return <EmptyState message="No addresses match." />; // the page offers more
+  const toggle = (key: string) => setOpen((s) => {
+    const next = new Set(s);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   return (
-    <Table.ScrollContainer minWidth={900} type="native">
-      <Table striped highlightOnHover>
-        <Table.Thead>
-          <Table.Tr>
-            <SortTh k="ip" sort={sort} onSort={toggle}>IP</SortTh>
-            <SortTh k="status" sort={sort} onSort={toggle}>Status</SortTh>
-            <SortTh k="ping" sort={sort} onSort={toggle}>Ping</SortTh>
-            <SortTh k="mac" sort={sort} onSort={toggle}>MAC</SortTh>
-            <SortTh k="hostname" sort={sort} onSort={toggle}>Hostname</SortTh>
-            <SortTh k="dns" sort={sort} onSort={toggle}>DNS names</SortTh>
-            <SortTh k="lastSeen" sort={sort} onSort={toggle}>Last seen</SortTh>
-            <SortTh k="label" sort={sort} onSort={toggle}>Label</SortTh>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {sortRows(entries, sort, sortBy).map((e) => (
-            <Table.Tr key={e.ip} onClick={() => onSelect(e)} style={{ cursor: "pointer" }}>
-              <Table.Td><Code>{e.ip}</Code></Table.Td>
-              <Table.Td><StatusBadge status={e.status} /></Table.Td>
-              <Table.Td>{e.alive && e.rttMs !== null ? `${e.rttMs.toFixed(1)} ms` : "—"}</Table.Td>
-              <Table.Td>{e.mac || "—"}</Table.Td>
-              <Table.Td>{e.hostname || "—"}</Table.Td>
-              <Table.Td>{(e.dnsNames ?? []).join(", ") || "—"}</Table.Td>
-              <Table.Td>{formatTime(e.lastSeen)}</Table.Td>
-              <Table.Td>{e.label}</Table.Td>
-            </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+    <DataList<MapRow, IPKey>
+      label="Addresses" columns={ipColumns} sort={sort} onSort={onSort}
+      rows={groupFree(sortRows(entries, sort, sortBy), { byIp: sort?.key === "ip", searching, open })}
+      rowKey={(r) => (r.kind === "run" ? `run-${r.key}` : r.entry.ip)}
+      rowName={(r) => (r.kind === "run" ? r.first : r.entry.ip)}
+      onOpen={(r) => r.kind === "entry" && onSelect(r.entry)}
+      group={(r) => r.kind === "run" && (
+        <UnstyledButton w="100%" mih={44} px="md" py="xs" aria-expanded={r.open} onClick={() => toggle(r.key)}>
+          <Group justify="space-between" wrap="nowrap">
+            <Group gap="sm"><Text span size="sm" className="mono" c="dimmed">{r.first} – {r.last}</Text><Badge color="gray">{r.count} free</Badge></Group>
+            {r.open ? <CollapseIcon size={20} /> : <ExpandIcon size={20} />}
+          </Group>
+        </UnstyledButton>
+      )}
+    />
   );
 }

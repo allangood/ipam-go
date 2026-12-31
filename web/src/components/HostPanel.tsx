@@ -1,23 +1,27 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Drawer, Group, Modal, Stack, Text, TextInput, Textarea } from "@mantine/core";
+import { Alert, Button, Divider, Drawer, Group, Stack, Text, TextInput, Textarea } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { useKeaSubnets } from "../api/hooks";
-import type { IPEntry, MutationResult, Subnet } from "../api/types";
+import { useKeaSubnets, useReservations } from "../api/hooks";
+import type { IPEntry, Subnet } from "../api/types";
+import { useConfirmRequest } from "../lib/confirm";
+import { useDeleteReservation } from "../lib/deleteReservation";
 import { suggestDnsName } from "../lib/dns";
 import { formatTime } from "../lib/format";
-import { notifyError, notifyOk, notifyWarn } from "../lib/notify";
-import { EditIcon } from "./icons";
+import { notifyError, notifyOk } from "../lib/notify";
+import { useScreen } from "../lib/screen";
+import { FormModal } from "./FormModal";
+import { AddLinkIcon, BookmarkAddIcon, DeleteIcon, DnsIcon } from "./icons";
 import { ReservationForm } from "./ReservationForm";
 import { RewriteForm } from "./RewriteForm";
 import { RowAction } from "./RowAction";
 import { StatusBadge } from "./StatusBadge";
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <Group justify="space-between" wrap="nowrap">
-      <Text size="sm" c="dimmed">{label}</Text>
-      <Text size="sm" ta="right">{value || "—"}</Text>
+    <Group justify="space-between" wrap="nowrap" align="baseline">
+      <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>{label}</Text>
+      <Text size="sm" ta="right" className={mono ? "wrap mono" : "wrap"}>{value || "—"}</Text>
     </Group>
   );
 }
@@ -34,6 +38,10 @@ interface Props {
 export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }: Props) {
   const qc = useQueryClient();
   const keaSubnets = useKeaSubnets();
+  const phone = useScreen() === "phone";
+  const asking = useConfirmRequest() !== null;
+  const reservations = useReservations();
+  const deleteReservation = useDeleteReservation();
   const [reserveOpen, setReserveOpen] = useState(false);
   const [dnsOpen, setDnsOpen] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
@@ -54,42 +62,36 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
     onError: (e) => notifyError(e),
   });
 
-  async function unreserve(keaSubnetId: number, e: IPEntry) {
-    if (!window.confirm(`Remove the reservation ${e.ip} for ${e.mac}? The device keeps its address until its lease runs out.`)) return;
-    const names = e.dnsNames ?? [];
-    const deleteDns = names.length > 0 && window.confirm(`Also delete its DNS name (${names.join(", ")})?`);
-    try {
-      const res = await api<MutationResult>("DELETE", `/reservations/${keaSubnetId}/${encodeURIComponent(e.mac)}`, {
-        expectedIpAddress: e.ip,
-        deleteDns,
-      });
-      await qc.invalidateQueries();
-      if (res.dnsError) notifyWarn("Reservation removed, but the DNS name was not", res.dnsError);
-      else notifyOk("Reservation removed");
-    } catch (err) {
-      notifyError(err, "Removing the reservation failed");
-    }
-  }
-
   if (!entry) return null;
+  const formOpen = reserveOpen || dnsOpen || editingName !== null;
+  // The server deletes only the linked DNS name, so ask about that one, not every name of the address.
+  const linked = reservations.data?.reservations?.find((r) => r.subnetId === subnet.keaSubnetId && r.hwAddress === entry.mac);
+  const keaDown = keaError && <Text size="xs" c="dimmed">Unavailable while Kea can't be reached: {keaError}</Text>;
+  const reserveTitle = entry.status === "dhcp" ? "Convert to reserved" : "Add reservation";
+  const suggestedName = suggestDnsName(entry.label || entry.hostname, domain);
   return (
-    <Drawer opened onClose={onClose} position="right" size="md" title={<Text fw={600}>{entry.ip}</Text>}>
+    <Drawer
+      opened onClose={onClose} position="right" size={phone ? "100%" : "md"}
+      closeOnEscape={!asking && !formOpen} // Escape closes only the window on top
+      closeButtonProps={{ "aria-label": "Close" }}
+      title={<Text fw={650} className="mono">{entry.ip}</Text>}
+    >
       <Stack>
         <Group>
           <StatusBadge status={entry.status} />
           {entry.alive && entry.rttMs !== null && <Text size="sm">{entry.rttMs.toFixed(1)} ms</Text>}
         </Group>
-        <Detail label="MAC" value={entry.mac} />
+        <Detail label="MAC" value={entry.mac} mono />
         <Detail label="Hostname" value={entry.hostname} />
         {(entry.dnsNames ?? []).length === 0 ? (
           <Detail label="DNS names" value="" />
         ) : (
           (entry.dnsNames ?? []).map((n) => (
             <Group key={n} justify="space-between" wrap="nowrap">
-              <Text size="sm" c="dimmed">DNS name</Text>
-              <Group gap="xs" wrap="nowrap">
-                <Text size="sm">{n}</Text>
-                <RowAction label={`Edit ${n}`} icon={EditIcon} disabled={!!dnsError} onClick={() => setEditingName(n)} />
+              <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>DNS name</Text>
+              <Group gap="xs" wrap="nowrap" className="wrap">
+                <Text size="sm" className="wrap">{n}</Text>
+                <RowAction label={`Edit ${n}`} icon={DnsIcon} disabled={!!dnsError} onClick={() => setEditingName(n)} />
               </Group>
             </Group>
           ))
@@ -98,57 +100,62 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
         <Detail label="Last seen" value={entry.lastSeen ? formatTime(entry.lastSeen) : ""} />
         <Detail label="Lease expires" value={entry.leaseExpires ? formatTime(entry.leaseExpires) : ""} />
 
-        {entry.status !== "reserved" &&
-          (subnet.keaSubnetId === null ? (
-            <Alert color="gray">Link this subnet to a Kea subnet on the Subnets page to make reservations here.</Alert>
-          ) : (
-            <>
-              <Button onClick={() => setReserveOpen(true)} disabled={!!keaError}>
-                {entry.status === "dhcp" ? "Convert to reserved" : "Add reservation"}
-              </Button>
-              {keaError && <Text size="xs" c="dimmed">Unavailable while Kea can't be reached: {keaError}</Text>}
-            </>
-          ))}
-        {entry.status === "reserved" && subnet.keaSubnetId !== null && entry.mac && (
-          <>
-            <Button color="red" variant="light" onClick={() => void unreserve(subnet.keaSubnetId as number, entry)} disabled={!!keaError}>
-              Remove reservation
-            </Button>
-            {keaError && <Text size="xs" c="dimmed">Unavailable while Kea can't be reached: {keaError}</Text>}
-          </>
-        )}
-        <Button variant="light" onClick={() => setDnsOpen(true)} disabled={!!dnsError}>Add DNS name</Button>
-        {dnsError && <Text size="xs" c="dimmed">Unavailable while AdGuard can't be reached: {dnsError}</Text>}
-
+        <Divider />
         <TextInput label="Label" value={label} onChange={(e) => setLabel(e.currentTarget.value)} />
         <Textarea label="Note" autosize minRows={2} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
         <Button variant="default" loading={saveNote.isPending} onClick={() => saveNote.mutate(entry.ip)}>
           Save label and note
         </Button>
+
+        <Divider />
+        {entry.status !== "reserved" &&
+          (subnet.keaSubnetId === null ? (
+            <Alert color="gray">Link this subnet to a Kea subnet on the Subnets page to make reservations here.</Alert>
+          ) : (
+            <>
+              <Button leftSection={<BookmarkAddIcon />} onClick={() => setReserveOpen(true)} disabled={!!keaError}>{reserveTitle}</Button>
+              {keaDown}
+            </>
+          ))}
+        <Button variant="light" leftSection={<AddLinkIcon />} onClick={() => setDnsOpen(true)} disabled={!!dnsError}>Add DNS name</Button>
+        {dnsError && <Text size="xs" c="dimmed">Unavailable while AdGuard can't be reached: {dnsError}</Text>}
+        {entry.status === "reserved" && subnet.keaSubnetId !== null && entry.mac && (
+          <>
+            <Button
+              color="red" variant="light" leftSection={<DeleteIcon />} disabled={!!keaError || reservations.isPending}
+              onClick={() => void deleteReservation({
+                subnetId: subnet.keaSubnetId as number, hwAddress: entry.mac, ipAddress: entry.ip,
+                dnsName: linked?.dnsName ?? "", dnsLinkBroken: linked?.dnsLinkBroken ?? false,
+              })}
+            >
+              Delete reservation
+            </Button>
+            {keaDown}
+          </>
+        )}
       </Stack>
 
-      <Modal opened={reserveOpen} onClose={() => setReserveOpen(false)} title={entry.status === "dhcp" ? "Convert to reserved" : "Add reservation"}>
-        <ReservationForm
-          keaSubnets={keaSubnets.data ?? []}
-          domain={domain}
-          initial={{ subnetId: subnet.keaSubnetId ?? undefined, hwAddress: entry.mac, ipAddress: entry.ip, hostname: entry.hostname }}
-          onDone={() => setReserveOpen(false)}
-          onCancel={() => setReserveOpen(false)}
-        />
-      </Modal>
-      <Modal opened={editingName !== null} onClose={() => setEditingName(null)} title="Edit DNS name">
-        {editingName !== null && (
-          <RewriteForm
+      {reserveOpen && (
+        <FormModal title={reserveTitle} onClose={() => setReserveOpen(false)}>
+          <ReservationForm
+            keaSubnets={keaSubnets.data ?? []}
             domain={domain}
-            old={{ domain: editingName, answer: entry.ip }}
-            onDone={() => setEditingName(null)}
-            onCancel={() => setEditingName(null)}
+            initial={{ subnetId: subnet.keaSubnetId ?? undefined, hwAddress: entry.mac, ipAddress: entry.ip, hostname: entry.hostname }}
+            onDone={() => setReserveOpen(false)}
+            onCancel={() => setReserveOpen(false)}
           />
-        )}
-      </Modal>
-      <Modal opened={dnsOpen} onClose={() => setDnsOpen(false)} title="Add DNS name">
-        <RewriteForm domain={domain} defaultName={suggestDnsName(entry.label || entry.hostname, domain)} defaultAnswer={entry.ip} onDone={() => setDnsOpen(false)} onCancel={() => setDnsOpen(false)} />
-      </Modal>
+        </FormModal>
+      )}
+      {editingName !== null && (
+        <FormModal title="Edit DNS name" onClose={() => setEditingName(null)}>
+          <RewriteForm domain={domain} old={{ domain: editingName, answer: entry.ip }} onDone={() => setEditingName(null)} onCancel={() => setEditingName(null)} />
+        </FormModal>
+      )}
+      {dnsOpen && (
+        <FormModal title="Add DNS name" onClose={() => setDnsOpen(false)}>
+          <RewriteForm domain={domain} defaultName={suggestedName} defaultAnswer={entry.ip} onDone={() => setDnsOpen(false)} onCancel={() => setDnsOpen(false)} />
+        </FormModal>
+      )}
     </Drawer>
   );
 }

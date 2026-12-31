@@ -1,5 +1,5 @@
-import type { ComponentType, ReactNode } from "react";
-import { ActionIcon, Group, Menu, Table, Text, Tooltip } from "@mantine/core";
+import type { ComponentType } from "react";
+import { ActionIcon, Group, Menu, Text, Tooltip } from "@mantine/core";
 import { useScreen } from "../lib/screen";
 import { MoreIcon } from "./icons";
 
@@ -25,15 +25,6 @@ export function RowAction({ label, icon: Icon, onClick, tooltip = label, color =
       </span>
     </Tooltip>
   );
-}
-
-/** Header of the action column. The 1% width shrinks the column to its icons. */
-export function ActionsTh() {
-  return <Table.Th w="1%" ta="right">Actions</Table.Th>;
-}
-
-export function RowActions({ children }: { children: ReactNode }) {
-  return <Group gap={4} justify="flex-end" wrap="nowrap">{children}</Group>;
 }
 
 export interface RowActionItem {

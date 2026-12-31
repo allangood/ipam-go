@@ -41,9 +41,3 @@ export function SearchInput({ value, onChange, placeholder }: { value: string; o
     />
   );
 }
-
-/** "3 of 10 shown" when a filter hides rows, nothing otherwise. */
-export function FilterCount({ shown, total }: { shown: number; total: number }) {
-  if (shown === total) return null;
-  return <Text size="sm" c="dimmed">{shown} of {total} shown</Text>;
-}

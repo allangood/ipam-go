@@ -56,34 +56,42 @@ test("each DNS name can be edited: the form updates that name", async () => {
   });
 });
 
-test("a reserved address can be un-reserved, optionally with its DNS name", async () => {
+const reserved: IPEntry = { ...entry, status: "reserved", mac: "aa:bb:cc:00:01:51", dnsNames: ["tv.lan", "other.lan"] };
+
+function stubReserved() {
   const calls: { url: string; method: string; body: unknown }[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string, init: RequestInit) => {
-      calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : undefined });
-      return new Response(init.method === "DELETE" ? "{}" : "[]", { status: 200 });
-    }),
-  );
-  vi.spyOn(window, "confirm").mockReturnValue(true);
-  const reserved: IPEntry = { ...entry, status: "reserved", mac: "aa:bb:cc:00:01:51", dnsNames: ["tv.lan"] };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    calls.push({ url, method: init.method ?? "GET", body: init.body ? JSON.parse(init.body as string) : undefined });
+    const list = { reservations: [{ subnetId: 1, hwAddress: "aa:bb:cc:00:01:51", ipAddress: "192.168.1.9", dnsName: "tv.lan", dnsLinkBroken: false }] };
+    return new Response(JSON.stringify(init.method === "DELETE" ? {} : url === "/api/reservations" ? list : []), { status: 200 });
+  }));
+  return calls;
+}
+
+test("deleting a reservation offers only its linked DNS name", async () => {
+  const calls = stubReserved();
   renderWithProviders(<HostPanel entry={reserved} subnet={subnet} domain="lan" onClose={() => {}} />);
-  expect(screen.queryByRole("button", { name: "Add reservation" })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Remove reservation" }));
-  await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
-  expect(calls.find((c) => c.method === "DELETE")).toEqual({
+  const button = await screen.findByRole("button", { name: "Delete reservation" });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+  await userEvent.click(await screen.findByLabelText("Also delete the DNS name tv.lan"));
+  await userEvent.click(screen.getAllByRole("button", { name: "Delete reservation" }).at(-1)!);
+  await waitFor(() => expect(calls.find((c) => c.method === "DELETE")).toEqual({
     url: "/api/reservations/1/aa%3Abb%3Acc%3A00%3A01%3A51", method: "DELETE",
     body: { expectedIpAddress: "192.168.1.9", deleteDns: true },
-  });
-  expect(window.confirm).toHaveBeenCalledTimes(2);
+  }));
 });
 
-test("declining the first question removes nothing", async () => {
-  const fetchMock = vi.fn(async () => new Response("[]", { status: 200 }));
-  vi.stubGlobal("fetch", fetchMock);
-  vi.spyOn(window, "confirm").mockReturnValue(false);
-  const reserved: IPEntry = { ...entry, status: "reserved", mac: "aa:bb:cc:00:01:51" };
-  renderWithProviders(<HostPanel entry={reserved} subnet={subnet} domain="lan" onClose={() => {}} />);
-  await userEvent.click(screen.getByRole("button", { name: "Remove reservation" }));
-  expect(fetchMock.mock.calls.some((c) => (c as unknown as [string, RequestInit])[1]?.method === "DELETE")).toBe(false);
+test("Escape closes the question, not the panel below it", async () => {
+  const calls = stubReserved();
+  const onClose = vi.fn();
+  renderWithProviders(<HostPanel entry={reserved} subnet={subnet} domain="lan" onClose={onClose} />);
+  const button = await screen.findByRole("button", { name: "Delete reservation" });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+  await screen.findByLabelText("Also delete the DNS name tv.lan");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByLabelText("Also delete the DNS name tv.lan")).not.toBeInTheDocument());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(calls.some((c) => c.method === "DELETE")).toBe(false);
 });
