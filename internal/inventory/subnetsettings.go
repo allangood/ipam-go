@@ -88,12 +88,12 @@ func (s *Service) leaseWarning(ctx context.Context, id int64, old, new []kea.Poo
 	if n := len(lost) - len(names); n > 0 {
 		more = fmt.Sprintf(", and %d more", n)
 	}
-	noun := "active leases are"
+	noun, who := "active leases are", "these devices"
 	if len(lost) == 1 {
-		noun = "active lease is"
+		noun, who = "active lease is", "this device"
 	}
-	return fmt.Sprintf("%d %s outside the new pools, so the device may have to change address: %s%s.",
-		len(lost), noun, strings.Join(names, ", "), more), nil
+	return fmt.Sprintf("%d %s outside the new pools, so %s may have to change address: %s%s.",
+		len(lost), noun, who, strings.Join(names, ", "), more), nil
 }
 
 func (s *Service) subnetWarnings(ctx context.Context, id int64, old, new *subnetDoc) ([]string, error) {

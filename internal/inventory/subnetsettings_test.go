@@ -189,7 +189,7 @@ func TestUpdateSubnetSettingsLeaseWarning(t *testing.T) {
 	e.kea.reservations[1] = []kea.Reservation{{SubnetID: 1, HWAddress: "aa:bb:cc:00:01:b4", IPAddress: "192.168.1.180"}}
 	_, err := save(t, e, shrink)
 	w := wantErr[*ConfirmError](t, err).Warnings
-	if len(w) != 1 || !containsAll(w[0], "11 active leases", "192.168.1.160 (aa:bb:cc:00:01:a0, laptop)", "and 1 more") {
+	if len(w) != 1 || !containsAll(w[0], "11 active leases are outside the new pools, so these devices may", "192.168.1.160 (aa:bb:cc:00:01:a0, laptop)", "and 1 more") {
 		t.Fatalf("%q", w)
 	}
 	for _, ip := range []string{"192.168.1.120", "192.168.1.20 ", "192.168.1.198", "192.168.1.199", "192.168.1.180"} {

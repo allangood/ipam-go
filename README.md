@@ -19,7 +19,7 @@ One Go binary serves the API and the web app, with a single admin login. It runs
 - **IP Map**: every address of a subnet, from a ping scan plus Kea's leases and reservations and AdGuard's DNS names. Each one shows as *reserved*, *DHCP*, *fixed*, *offline* or *free*. Filter, search, add a label or a note, and "Convert to reserved" in one click.
 - **DHCP**: Kea's leases and reservations. Create, edit and delete reservations. Changes go into Kea's memory and are saved to `kea-dhcp4.conf` with `config-write`. A backup is taken first, and if saving fails, the change is undone.
 - **DNS**: AdGuard Home DNS rewrites. List, add, edit and delete them. A reservation can carry a DNS name (one is suggested from the hostname). When the reservation moves or is deleted, the app asks whether to move or delete the name too. Exact duplicates are refused. **Sync client** on a row creates or updates the AdGuard client (Settings → Clients) for that name and IP. A new client follows AdGuard's global settings; an existing one keeps all its settings and only gets the name or IP.
-- **Subnets**: import them from Kea, or add your own. Turn background scans on or off for each one.
+- **Subnets**: import them from Kea, or add your own. Turn background scans on or off for each one. **DHCP settings** edits a Kea subnet's pools, gateway, DNS servers, domain name and lease time.
 - **Change log**: every change the app made, newest first.
 
 Safety: the app warns before a reservation lands inside a DHCP pool or on an address that is in use, and asks you to confirm. Reservations it can't safely edit (client-id, DUID and similar) are shown read-only. Extra settings on a reservation, such as `option-data`, are kept when it is edited.
@@ -125,13 +125,15 @@ Then, in `kea-dhcp4.conf` (Kea 3.x):
    Create the files without a trailing newline and keep them private:
    `printf 'ipam' > /etc/kea/ipam.user; printf 'a-long-password' > /etc/kea/ipam.pass; chmod 600 /etc/kea/ipam.*`
    Then `KEA_URL=http://<kea-host>:8000/`. On older setups that use `kea-ctrl-agent`, configure Basic Auth there instead and set `KEA_SERVICE=dhcp4`.
-2. **Hooks** for lease and reservation commands (paths are those of ISC's packages and images; check yours):
+2. **Hooks** for lease, reservation and subnet commands (paths are those of ISC's packages and images; check yours):
    ```json
    "hooks-libraries": [
      { "library": "/usr/lib/kea/hooks/libdhcp_lease_cmds.so" },
-     { "library": "/usr/lib/kea/hooks/libdhcp_host_cmds.so" }
+     { "library": "/usr/lib/kea/hooks/libdhcp_host_cmds.so" },
+     { "library": "/usr/lib/kea/hooks/libdhcp_subnet_cmds.so" }
    ]
    ```
+   `libdhcp_subnet_cmds.so` is only needed to edit subnet settings. Without it, those settings are read-only and the rest of the app works. On Debian and Ubuntu packages the directory is usually `/usr/lib/x86_64-linux-gnu/kea/hooks/`.
 3. **Reservations live in the config file.** The app adds reservations to Kea's memory and then runs `config-write`, which rewrites `kea-dhcp4.conf` itself. So:
    - the Kea process must be allowed to write its config file, and the directory it is in;
    - Kea only writes inside its config directory, which is fine, since the app always writes the file Kea loaded;
@@ -141,7 +143,7 @@ Then, in `kea-dhcp4.conf` (Kea 3.x):
 
 Reservations identified by something other than a MAC address (client-id, DUID, circuit-id, flex-id) are shown but read-only in the app. Any other settings on a reservation, such as `option-data`, are kept when the app edits it.
 
-**Optional: limit the API user.** If you have ISC's RBAC hook (`libdhcp_rbac.so`, a subscriber hook), you can allow only the commands this app uses: `version-get`, `lease4-get-all`, `reservation-get-all`, `reservation-get`, `reservation-add`, `reservation-update`, `reservation-del`, `config-get`, `config-write`.
+**Optional: limit the API user.** If you have ISC's RBAC hook (`libdhcp_rbac.so`, a subscriber hook), you can allow only the commands this app uses: `version-get`, `lease4-get-all`, `reservation-get-all`, `reservation-get`, `reservation-add`, `reservation-update`, `reservation-del`, `subnet4-update`, `config-get`, `config-write`.
 
 ## AdGuard Home prerequisites
 
@@ -160,6 +162,8 @@ cd web && npm run dev  # optional: Vite with hot reload on :5173, proxying /api 
 make test              # Go and frontend tests
 make dev-down
 ```
+
+`make dev-up` keeps an existing `dev/run/kea/kea-dhcp4.conf`. If yours is older than the subnet settings feature, add the `libdhcp_subnet_cmds.so` line from `dev/kea/kea-dhcp4.conf` by hand and restart the containers.
 
 The passwords in `dev/` (`dev/ipam.env`, `dev/kea/ipam.pass`) only work against these local test containers. Don't reuse them.
 
