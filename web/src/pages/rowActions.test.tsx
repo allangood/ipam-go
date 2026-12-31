@@ -59,8 +59,8 @@ test("reservation rows offer the DNS action that fits their link", async () => {
 
 test("only subnets linked to Kea offer DHCP settings", async () => {
   renderWithProviders(<SubnetsPage />);
-  expect(await iconActions("10.0.1.0/24")).toEqual(["DHCP settings", "Rename", "Remove"]);
-  expect(await iconActions("10.0.2.0/24")).toEqual(["Rename", "Remove"]);
+  expect(await iconActions("10.0.1.0/24")).toEqual(["DHCP settings", "Edit", "Delete"]);
+  expect(await iconActions("10.0.2.0/24")).toEqual(["Edit", "Delete"]);
 });
 
 test("a DNS row offers its actions as icons", async () => {

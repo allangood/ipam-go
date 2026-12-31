@@ -1,13 +1,18 @@
-import { useState, type FormEvent } from "react";
-import { Alert, Button, Code, Group, Loader, Paper, Select, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
+import { useState } from "react";
+import { Button, Select, Stack, Switch } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, describeError } from "../api/client";
-import { useKeaSubnets, useSubnets } from "../api/hooks";
+import { api } from "../api/client";
+import { useSubnets } from "../api/hooks";
 import type { Subnet } from "../api/types";
-import { DeleteIcon, EditIcon, SettingsIcon } from "../components/icons";
-import { ActionsTh, RowAction, RowActions } from "../components/RowAction";
+import { DataList, type Column } from "../components/DataList";
+import { FilterBar, shownOf } from "../components/FilterBar";
+import { FormModal } from "../components/FormModal";
+import { AddIcon, DeleteIcon, EditIcon, ImportIcon, SettingsIcon } from "../components/icons";
+import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
+import { SubnetForm } from "../components/SubnetForm";
 import { SubnetSettingsModal } from "../components/SubnetSettingsModal";
-import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
+import { useSort } from "../components/TableTools";
+import { confirmAction } from "../lib/confirm";
 import { filterSubnets, subnetSort, type SubnetFilter, type SubnetKey } from "../lib/filters";
 import { notifyError, notifyOk } from "../lib/notify";
 import { sortRows } from "../lib/table";
@@ -15,154 +20,91 @@ import { sortRows } from "../lib/table";
 export function SubnetsPage() {
   const qc = useQueryClient();
   const subnets = useSubnets();
-  const keaSubnets = useKeaSubnets();
-  const [cidr, setCidr] = useState("");
-  const [name, setName] = useState("");
-  const [keaId, setKeaId] = useState<string | null>(null);
-  const [scan, setScan] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState("");
+  const [form, setForm] = useState<Subnet | "new" | null>(null);
   const [settingsFor, setSettingsFor] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [search, setSearch] = useState("");
   const [kind, setKind] = useState<SubnetFilter>("all");
-  const { sort, toggle } = useSort<SubnetKey>({ key: "cidr", dir: "asc" });
+  const { sort, setSort, toggle } = useSort<SubnetKey>({ key: "cidr", dir: "asc" });
 
   async function run(action: () => Promise<unknown>, done: string, failed: string) {
     try {
       await action();
       await qc.invalidateQueries();
       notifyOk(done);
-      return true;
     } catch (e) {
       notifyError(e, failed);
-      return false;
     }
   }
-
-  async function add(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      await api("POST", "/subnets", { cidr, name, keaSubnetId: keaId ? Number(keaId) : null, scanEnabled: scan });
-      await qc.invalidateQueries();
-      notifyOk(`Subnet ${cidr} added`);
-      setCidr("");
-      setName("");
-      setKeaId(null);
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setBusy(false);
-    }
+  async function importKea() {
+    setImporting(true);
+    await run(() => api("POST", "/subnets/import-kea"), "Imported subnets from Kea", "Import failed");
+    setImporting(false);
+  }
+  const setScan = (s: Subnet, scanEnabled: boolean) =>
+    run(() => api("PUT", `/subnets/${s.id}`, { name: s.name, keaSubnetId: s.keaSubnetId, scanEnabled }), "Subnet updated", "Update failed");
+  async function remove(s: Subnet) {
+    const ok = await confirmAction({
+      title: `Delete ${s.cidr}?`,
+      message: "Its scan history and notes are deleted from this app. Kea and AdGuard are not changed.",
+      action: "Delete subnet", danger: true,
+    });
+    if (ok) await run(() => api("DELETE", `/subnets/${s.id}`), "Subnet deleted", "Delete failed");
   }
 
-  const update = (s: Subnet, change: Partial<Pick<Subnet, "name" | "scanEnabled">>) =>
-    run(
-      () => api("PUT", `/subnets/${s.id}`, { name: s.name, keaSubnetId: s.keaSubnetId, scanEnabled: s.scanEnabled, ...change }),
-      "Subnet updated",
-      "Update failed",
-    );
-
-  function rename(s: Subnet) {
-    const n = window.prompt("Name for this subnet", s.name);
-    if (n !== null) void update(s, { name: n.trim() });
-  }
-
-  function remove(s: Subnet) {
-    if (!window.confirm(`Remove ${s.cidr} from the app? Its scan history and notes are deleted. Kea and AdGuard are not changed.`)) return;
-    void run(() => api("DELETE", `/subnets/${s.id}`), "Subnet removed", "Remove failed");
-  }
-
-  if (subnets.isPending) return <Loader />;
-  if (subnets.isError) return <Alert color="red">{describeError(subnets.error)}</Alert>;
-  const shown = sortRows(filterSubnets(subnets.data, search, kind), sort, subnetSort);
+  const columns: Column<Subnet>[] = [
+    { key: "cidr", label: "CIDR", priority: "title", render: (s) => <span className="mono">{s.cidr}</span> },
+    { key: "name", label: "Name", priority: "always", render: (s) => s.name },
+    { key: "kea", label: "Kea subnet", priority: "always", render: (s) => s.keaSubnetId },
+    { key: "scan", label: "Scan", priority: "always", render: (s) => <Switch aria-label={`Scan ${s.cidr}`} checked={s.scanEnabled} onChange={(e) => void setScan(s, e.currentTarget.checked)} /> },
+  ];
+  const buttons = (
+    <>
+      <Button variant="default" leftSection={<ImportIcon />} loading={importing} onClick={() => void importKea()}>Import from Kea</Button>
+      <Button leftSection={<AddIcon />} onClick={() => setForm("new")}>Add subnet</Button>
+    </>
+  );
+  const all = subnets.data ?? [];
+  const shown = sortRows(filterSubnets(all, search, kind), sort, subnetSort);
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={3}>Subnets</Title>
-        <Button variant="light" onClick={() => run(() => api("POST", "/subnets/import-kea"), "Imported subnets from Kea", "Import failed")}>
-          Import from Kea
-        </Button>
-      </Group>
-      {subnets.data.length > 0 && (
-        <Group>
-          <SearchInput placeholder="Search CIDR, name, Kea id…" value={search} onChange={setSearch} />
-          <Select
-            w={{ base: "100%", xs: 200 }}
-            aria-label="Subnet type"
-            data={[
-              { value: "all", label: "All subnets" },
-              { value: "scanned", label: "Scanned" },
-              { value: "notScanned", label: "Not scanned" },
-              { value: "noKea", label: "No Kea subnet" },
-            ]}
-            value={kind}
-            onChange={(v) => setKind((v as SubnetFilter | null) ?? "all")}
-            allowDeselect={false}
-          />
-          <FilterCount shown={shown.length} total={subnets.data.length} />
-        </Group>
-      )}
-      {shown.length === 0 ? (
-        <Text c="dimmed">{subnets.data.length === 0 ? "No subnets yet. Add one below or import them from Kea." : "No subnets match."}</Text>
+      <PageHeader title="Subnets">{all.length > 0 && buttons}</PageHeader>
+      {subnets.isPending ? <ListSkeleton /> : subnets.isError ? <LoadError error={subnets.error} onRetry={() => void subnets.refetch()} /> : all.length === 0 ? (
+        <EmptyState message="No subnets yet. Add one, or import them from Kea.">{buttons}</EmptyState>
       ) : (
-        <Table.ScrollContainer minWidth={680} type="native">
-          <Table striped>
-            <Table.Thead>
-              <Table.Tr>
-                <SortTh k="cidr" sort={sort} onSort={toggle}>CIDR</SortTh>
-                <SortTh k="name" sort={sort} onSort={toggle}>Name</SortTh>
-                <SortTh k="kea" sort={sort} onSort={toggle}>Kea subnet</SortTh>
-                <SortTh k="scan" sort={sort} onSort={toggle}>Scan</SortTh>
-                <ActionsTh />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {shown.map((s) => (
-                <Table.Tr key={s.id}>
-                  <Table.Td><Code>{s.cidr}</Code></Table.Td>
-                  <Table.Td>{s.name || "—"}</Table.Td>
-                  <Table.Td>{s.keaSubnetId ?? "—"}</Table.Td>
-                  <Table.Td>
-                    <Switch checked={s.scanEnabled} onChange={(e) => void update(s, { scanEnabled: e.currentTarget.checked })} />
-                  </Table.Td>
-                  <Table.Td>
-                    <RowActions>
-                      {s.keaSubnetId !== null && (
-                        <RowAction label="DHCP settings" icon={SettingsIcon} onClick={() => setSettingsFor(s.keaSubnetId)} />
-                      )}
-                      <RowAction label="Rename" icon={EditIcon} onClick={() => rename(s)} />
-                      <RowAction label="Remove" icon={DeleteIcon} color="red" onClick={() => remove(s)} />
-                    </RowActions>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      )}
-      <Paper withBorder p="md" maw={480}>
-        <form onSubmit={add}>
-          <Stack>
-            <Title order={5}>Add a subnet</Title>
-            <TextInput label="CIDR" placeholder="192.168.1.0/24" value={cidr} onChange={(e) => setCidr(e.currentTarget.value)} required />
-            <TextInput label="Name" value={name} onChange={(e) => setName(e.currentTarget.value)} />
-            <Select
-              label="Kea subnet"
-              description={keaSubnets.isError ? "Kea is unreachable" : "Needed to show and make reservations"}
-              data={(keaSubnets.data ?? []).map((k) => ({ value: String(k.id), label: `${k.cidr} (id ${k.id})` }))}
-              value={keaId}
-              onChange={setKeaId}
-              disabled={keaSubnets.isError}
-              clearable
+        <>
+          <FilterBar
+            search={search} onSearch={setSearch} placeholder="Search CIDR, name, Kea id…"
+            active={kind === "all" ? 0 : 1} onClear={() => setKind("all")} count={shownOf(shown.length, all.length)}
+            sort={sort} onSort={setSort} sortOptions={columns.map((c) => ({ value: c.key as SubnetKey, label: c.label }))}
+            filters={
+              <Select
+                w={{ base: "100%", sm: 200 }} aria-label="Subnet type" value={kind} allowDeselect={false}
+                onChange={(v) => setKind((v as SubnetFilter | null) ?? "all")}
+                data={[
+                  { value: "all", label: "All subnets" }, { value: "scanned", label: "Scanned" },
+                  { value: "notScanned", label: "Not scanned" }, { value: "noKea", label: "No Kea subnet" },
+                ]}
+              />
+            }
+          />
+          {shown.length === 0 ? <EmptyState message="No subnets match." /> : (
+            <DataList
+              label="Subnets" rows={shown} rowKey={(s) => String(s.id)} rowName={(s) => s.cidr} columns={columns} sort={sort} onSort={toggle}
+              actions={(s) => [
+                ...(s.keaSubnetId !== null ? [{ label: "DHCP settings", icon: SettingsIcon, onClick: () => setSettingsFor(s.keaSubnetId) }] : []),
+                { label: "Edit", icon: EditIcon, onClick: () => setForm(s) },
+                { label: "Delete", icon: DeleteIcon, danger: true, onClick: () => void remove(s) },
+              ]}
             />
-            <Switch label="Scan this subnet (up to /22)" checked={scan} onChange={(e) => setScan(e.currentTarget.checked)} />
-            {error && <Alert color="red">{error}</Alert>}
-            <Button type="submit" loading={busy}>Add subnet</Button>
-          </Stack>
-        </form>
-      </Paper>
+          )}
+        </>
+      )}
+      {form && (
+        <FormModal title={form === "new" ? "Add subnet" : "Edit subnet"} onClose={() => setForm(null)}>
+          <SubnetForm subnet={form === "new" ? undefined : form} onDone={() => setForm(null)} onCancel={() => setForm(null)} />
+        </FormModal>
+      )}
       {settingsFor !== null && <SubnetSettingsModal keaSubnetId={settingsFor} onClose={() => setSettingsFor(null)} />}
     </Stack>
   );
