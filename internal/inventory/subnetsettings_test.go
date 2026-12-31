@@ -3,9 +3,13 @@ package inventory
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"ipam/internal/kea"
 )
 
 const settingsConfig = `{"Dhcp4":{
@@ -105,4 +109,162 @@ func TestSubnetSettingsLockedHookAndMissing(t *testing.T) {
 	e.kea.fail["ConfigGet"] = errors.New("down")
 	_, err := e.svc.SubnetSettings(ctx, 1)
 	wantErr[*UnavailableError](t, err)
+}
+
+func countCalls(e *testEnv, name string) int {
+	n := 0
+	for _, c := range e.kea.callList() {
+		if c == name {
+			n++
+		}
+	}
+	return n
+}
+
+func shrink(in *SubnetSettingsInput) {
+	in.Pools = []PoolSetting{{in.Pools[0].Key, "192.168.1.100", "192.168.1.150"}}
+}
+
+func save(t *testing.T, e *testEnv, edit func(*SubnetSettingsInput)) (SubnetSettings, error) {
+	t.Helper()
+	in := inputFrom(getSettings(t, e, 1))
+	edit(&in)
+	return e.svc.UpdateSubnetSettings(ctx, 1, in)
+}
+
+func TestUpdateSubnetSettingsSaves(t *testing.T) {
+	e := settingsEnv(t)
+	s, err := save(t, e, shrink)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Pools[0].End != "192.168.1.150" {
+		t.Fatalf("%+v", s)
+	}
+	if !containsAll(e.kea.config, "192.168.1.100-192.168.1.150", "aa:bb:cc:00:00:01", `"note":"keep"`) {
+		t.Fatalf("config %s", e.kea.config)
+	}
+	if got := e.changeActions(t); !slices.Equal(got, []string{"kea.backup:ok", "kea.subnet-update:ok", "kea.config-write:ok"}) {
+		t.Fatalf("log %v", got)
+	}
+}
+
+func TestUpdateSubnetSettingsNoChange(t *testing.T) {
+	e := settingsEnv(t)
+	if _, err := save(t, e, func(*SubnetSettingsInput) {}); err != nil {
+		t.Fatal(err)
+	}
+	if countCalls(e, "SubnetUpdate")+countCalls(e, "ConfigWrite") != 0 || len(e.changeActions(t)) != 0 {
+		t.Fatal("nothing should be written")
+	}
+}
+
+func TestUpdateSubnetSettingsConflictAndHook(t *testing.T) {
+	e := settingsEnv(t)
+	_, err := save(t, e, func(in *SubnetSettingsInput) { shrink(in); in.ExpectedFingerprint = "old" })
+	wantErr[*ConflictError](t, err)
+	e.kea.config = strings.Replace(settingsConfig, "libdhcp_subnet_cmds.so", "libdhcp_host_cmds.so", 1)
+	_, err = save(t, e, shrink)
+	if ve := wantErr[*ValidationError](t, err); !strings.Contains(ve.Msg, "/usr/lib/kea/hooks/libdhcp_subnet_cmds.so") {
+		t.Fatal(ve.Msg)
+	}
+	if countCalls(e, "SubnetUpdate") != 0 {
+		t.Fatal("Kea was changed")
+	}
+}
+
+func leaseAt(last int, subnet int64) kea.Lease {
+	return kea.Lease{IPAddress: fmt.Sprintf("192.168.1.%d", last), HWAddress: fmt.Sprintf("aa:bb:cc:00:01:%02x", last),
+		Hostname: "laptop", SubnetID: subnet, ValidLft: 3600, CLTT: testNow.Unix()}
+}
+
+func TestUpdateSubnetSettingsLeaseWarning(t *testing.T) {
+	e := settingsEnv(t)
+	expired := leaseAt(199, 1)
+	expired.CLTT -= 7200
+	e.kea.leases = []kea.Lease{leaseAt(120, 1), leaseAt(20, 1), leaseAt(198, 2), expired, leaseAt(180, 1)}
+	for i := 160; i < 171; i++ {
+		e.kea.leases = append(e.kea.leases, leaseAt(i, 1))
+	}
+	e.kea.reservations[1] = []kea.Reservation{{SubnetID: 1, HWAddress: "aa:bb:cc:00:01:b4", IPAddress: "192.168.1.180"}}
+	_, err := save(t, e, shrink)
+	w := wantErr[*ConfirmError](t, err).Warnings
+	if len(w) != 1 || !containsAll(w[0], "11 active leases", "192.168.1.160 (aa:bb:cc:00:01:a0, laptop)", "and 1 more") {
+		t.Fatalf("%q", w)
+	}
+	for _, ip := range []string{"192.168.1.120", "192.168.1.20 ", "192.168.1.198", "192.168.1.199", "192.168.1.180"} {
+		if strings.Contains(w[0], ip) {
+			t.Errorf("%s should not be listed: %s", ip, w[0])
+		}
+	}
+	if countCalls(e, "SubnetUpdate") != 0 {
+		t.Fatal("changed before confirmation")
+	}
+	if _, err := save(t, e, func(in *SubnetSettingsInput) { shrink(in); in.Confirm = true }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateSubnetSettingsOtherWarnings(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(*SubnetSettingsInput)
+		want string
+	}{
+		"last pool":       {func(in *SubnetSettingsInput) { in.Pools = nil }, "last pool"},
+		"gateway outside": {func(in *SubnetSettingsInput) { in.Gateway.Value = []string{"10.0.0.1"} }, "outside"},
+		"gateway in pool": {func(in *SubnetSettingsInput) { in.Gateway.Value = []string{"192.168.1.150"} }, "inside a pool"},
+	} {
+		_, err := save(t, settingsEnv(t), c.edit)
+		if w := wantErr[*ConfirmError](t, err).Warnings; len(w) != 1 || !strings.Contains(w[0], c.want) {
+			t.Errorf("%s: %q", name, w)
+		}
+	}
+	// A gateway problem that was already there is not repeated for an unrelated change.
+	e := settingsEnv(t)
+	e.kea.config = strings.Replace(settingsConfig, `"data":"192.168.1.1"`, `"data":"10.0.0.1"`, 1)
+	if _, err := save(t, e, func(in *SubnetSettingsInput) { in.LeaseTime = 600 }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateSubnetSettingsFailures(t *testing.T) {
+	start := func() (*testEnv, string) {
+		e := settingsEnv(t)
+		return e, getSettings(t, e, 1).Fingerprint
+	}
+	// Kea refuses the change: nothing to undo.
+	e, fp := start()
+	e.kea.fail["SubnetUpdate"] = &kea.Error{Command: "subnet4-update", Result: 1, Text: "refused"}
+	_, err := save(t, e, shrink)
+	if se := wantErr[*StepError](t, err); se.Step != "update subnet" || countCalls(e, "SubnetUpdate") != 1 || countCalls(e, "ConfigWrite") != 0 {
+		t.Fatalf("%v %v", se, e.kea.callList())
+	}
+	// No answer: Kea may have applied it, so the old subnet is sent back.
+	e, fp = start()
+	e.kea.fail["SubnetUpdate"] = errors.New("timeout")
+	e.kea.hook["SubnetUpdate"] = func() { delete(e.kea.fail, "SubnetUpdate") }
+	_, err = save(t, e, shrink)
+	if se := wantErr[*StepError](t, err); !strings.Contains(se.Error(), "old settings were restored") || countCalls(e, "SubnetUpdate") != 2 {
+		t.Fatalf("%v", err)
+	}
+	if getSettings(t, e, 1).Fingerprint != fp {
+		t.Fatal("not restored")
+	}
+	// config-write fails: undone in memory.
+	e, fp = start()
+	e.kea.fail["ConfigWrite"] = &kea.Error{Command: "config-write", Result: 1, Text: "permission denied"}
+	_, err = save(t, e, shrink)
+	wantErr[*StepError](t, err)
+	if getSettings(t, e, 1).Fingerprint != fp {
+		t.Fatal("not undone")
+	}
+	if got := e.changeActions(t); !slices.Contains(got, "kea.rollback:ok") {
+		t.Fatalf("log %v", got)
+	}
+	// Kea stops answering after the save: still a success.
+	e, _ = start()
+	e.kea.hook["ConfigWrite"] = func() { e.kea.fail["ConfigGet"] = errors.New("down") }
+	if s, err := save(t, e, shrink); err != nil || s.Pools[0].End != "192.168.1.150" {
+		t.Fatalf("%v %+v", err, s)
+	}
 }
