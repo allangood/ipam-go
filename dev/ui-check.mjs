@@ -93,6 +93,17 @@ async function run(browser, session, size, scheme) {
   await check(page, id("subnets"));
   await page.getByRole("button", { name: "Add subnet" }).click();
   await check(page, id("subnet-form"));
+  await open("subnets");
+  if (phone) {
+    await page.getByRole("button", { name: /^Actions for/ }).first().click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+  } else {
+    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
+  }
+  await page.getByLabel("Pool 1 start").waitFor();
+  await check(page, id("subnet-edit"));
+  await page.getByRole("button", { name: "Save" }).scrollIntoViewIfNeeded();
+  await check(page, id("subnet-edit-end"));
   await open("changelog");
   await check(page, id("changelog"));
   await context.close();

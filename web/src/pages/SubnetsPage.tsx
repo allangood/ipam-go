@@ -7,10 +7,9 @@ import type { Subnet } from "../api/types";
 import { DataList, type Column } from "../components/DataList";
 import { FilterBar, shownOf } from "../components/FilterBar";
 import { FormModal } from "../components/FormModal";
-import { AddIcon, DeleteIcon, EditIcon, ImportIcon, SettingsIcon } from "../components/icons";
+import { AddIcon, DeleteIcon, EditIcon, ImportIcon } from "../components/icons";
 import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
 import { SubnetForm } from "../components/SubnetForm";
-import { SubnetSettingsModal } from "../components/SubnetSettingsModal";
 import { useSort } from "../components/TableTools";
 import { confirmAction } from "../lib/confirm";
 import { filterSubnets, subnetSort, type SubnetFilter, type SubnetKey } from "../lib/filters";
@@ -21,7 +20,6 @@ export function SubnetsPage() {
   const qc = useQueryClient();
   const subnets = useSubnets();
   const [form, setForm] = useState<Subnet | "new" | null>(null);
-  const [settingsFor, setSettingsFor] = useState<number | null>(null);
   const [importing, setImporting] = useState(false);
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<SubnetFilter>("all");
@@ -92,7 +90,6 @@ export function SubnetsPage() {
             <DataList
               label="Subnets" rows={shown} rowKey={(s) => String(s.id)} rowName={(s) => s.cidr} columns={columns} sort={sort} onSort={toggle}
               actions={(s) => [
-                ...(s.keaSubnetId !== null ? [{ label: "DHCP settings", icon: SettingsIcon, onClick: () => setSettingsFor(s.keaSubnetId) }] : []),
                 { label: "Edit", icon: EditIcon, onClick: () => setForm(s) },
                 { label: "Delete", icon: DeleteIcon, danger: true, onClick: () => void remove(s) },
               ]}
@@ -101,11 +98,10 @@ export function SubnetsPage() {
         </>
       )}
       {form && (
-        <FormModal title={form === "new" ? "Add subnet" : "Edit subnet"} onClose={() => setForm(null)}>
+        <FormModal title={form === "new" ? "Add subnet" : "Edit subnet"} size={form === "new" ? "md" : "lg"} onClose={() => setForm(null)}>
           <SubnetForm subnet={form === "new" ? undefined : form} onDone={() => setForm(null)} onCancel={() => setForm(null)} />
         </FormModal>
       )}
-      {settingsFor !== null && <SubnetSettingsModal keaSubnetId={settingsFor} onClose={() => setSettingsFor(null)} />}
     </Stack>
   );
 }

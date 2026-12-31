@@ -26,8 +26,11 @@ td .nowrap { white-space: nowrap; }
 
 @media (max-width: 47.99em) {
   .mantine-Input-input { font-size: 16px; min-height: 44px; }
-  .mantine-Button-root, .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-Tabs-tab, .mantine-Chip-label { min-height: 44px; }
-  .mantine-ActionIcon-root, .mantine-CloseButton-root { min-width: 44px; }
+  .mantine-Button-root, .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-InputClearButton-root, .mantine-Tabs-tab, .mantine-Chip-label { min-height: 44px; }
+  .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-InputClearButton-root { min-width: 44px; }
+  /* Easy to tap, but the cross stays small and the field's border stays visible. */
+  .mantine-InputClearButton-root { background: transparent !important; }
+  .mantine-InputClearButton-root svg { width: 16px !important; height: 16px !important; }
   /* A bigger area to tap around the small switch. */
   .mantine-Switch-track::before { content: ""; position: absolute; inset: -11px -4px; }
 }
