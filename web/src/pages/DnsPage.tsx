@@ -22,10 +22,10 @@ const keyOf = (rw: RewriteView) => `${rw.domain}|${rw.answer}`;
 
 const columns: Column<RewriteView>[] = [
   {
-    key: "domain", label: "Domain", priority: "title",
+    key: "domain", label: "Name", priority: "title",
     render: (rw) => <Group gap="xs"><span className="wrap">{rw.domain}</span>{rw.enabled === false && <Badge color="gray">Disabled in AdGuard</Badge>}</Group>,
   },
-  { key: "answer", label: "Answer", priority: "always", render: (rw) => <span className="mono">{rw.answer}</span> },
+  { key: "answer", label: "Points to", priority: "always", render: (rw) => <span className="mono">{rw.answer}</span> },
   {
     key: "link", label: "Linked to", priority: "always",
     render: (rw) => rw.link && <>Reservation <span className="mono">{rw.link.hwAddress}</span> (subnet {rw.link.keaSubnetId})</>,
@@ -104,7 +104,7 @@ export function DnsPage({ domain }: { domain: string }) {
       ) : (
         <>
           <FilterBar
-            search={search} onSearch={setSearch} placeholder="Search name, answer, MAC…"
+            search={search} onSearch={setSearch} placeholder="Search name, IP, MAC…"
             active={kind === "all" ? 0 : 1} onClear={() => setKind("all")} count={shownOf(shown.length, all.length)}
             sort={sort} onSort={setSort} sortOptions={columns.map((c) => ({ value: c.key as RewriteKey, label: c.label }))}
             filters={

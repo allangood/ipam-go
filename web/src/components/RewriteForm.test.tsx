@@ -25,7 +25,7 @@ test("create: POSTs domain and answer", async () => {
   const calls = mockFetch([{ status: 200, body: { domain: "nas.lan", answer: "192.168.1.50" } }]);
   const onDone = vi.fn();
   renderWithProviders(<RewriteForm defaultAnswer="192.168.1.50" onDone={onDone} onCancel={() => {}} />);
-  expect(screen.getByLabelText(/Answer/)).toHaveValue("192.168.1.50");
+  expect(screen.getByLabelText(/Points to/)).toHaveValue("192.168.1.50");
   await userEvent.type(screen.getByLabelText(/^Name/), "nas.lan");
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());
@@ -51,8 +51,8 @@ test("editing a linked name asks first, then PUTs old and new", async () => {
   const confirmLinked = vi.fn((_m: string) => true);
   const onDone = vi.fn();
   renderWithProviders(<RewriteForm old={linked} onDone={onDone} onCancel={() => {}} confirmLinked={confirmLinked} />);
-  await userEvent.clear(screen.getByLabelText(/Answer/));
-  await userEvent.type(screen.getByLabelText(/Answer/), "192.168.1.51");
+  await userEvent.clear(screen.getByLabelText(/Points to/));
+  await userEvent.type(screen.getByLabelText(/Points to/), "192.168.1.51");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(confirmLinked.mock.calls[0][0]).toContain("aa:bb:cc:dd:ee:01");
@@ -74,7 +74,7 @@ test("a short name gets the configured domain added", async () => {
   const calls = mockFetch([{ status: 200, body: { domain: "nas.lan", answer: "192.168.1.50" } }]);
   const onDone = vi.fn();
   renderWithProviders(<RewriteForm domain="lan" defaultAnswer="192.168.1.50" onDone={onDone} onCancel={() => {}} />);
-  expect(screen.getByText(/nas\.lan/)).toBeInTheDocument();
+  expect(screen.getByText(/A short name gets \.lan added \(nas → nas\.lan\)/)).toBeInTheDocument();
   await userEvent.type(screen.getByLabelText(/^Name/), "nas");
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(onDone).toHaveBeenCalled());

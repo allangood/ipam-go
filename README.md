@@ -147,7 +147,7 @@ Reservations identified by something other than a MAC address (client-id, DUID, 
 
 ## AdGuard Home prerequisites
 
-None beyond an admin login: the app uses AdGuard's web API (`/control/rewrite/*` and `/control/clients*`) with the same username and password as the web UI. AdGuard itself accepts the same name and answer twice, but the app refuses exact duplicates.
+None beyond an admin login: the app uses AdGuard's web API (`/control/rewrite/*` and `/control/clients*`) with the same username and password as the web UI. AdGuard itself accepts the same name pointing to the same address twice, but the app refuses exact duplicates.
 
 ## Development
 

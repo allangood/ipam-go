@@ -79,6 +79,11 @@ async function run(browser, session, size, scheme) {
   await check(page, id("reservation-form"));
   await open("dns");
   await check(page, id("dns"));
+  await page.getByText("nas.lan", { exact: true }).first().click();
+  await page.getByLabel("Points to").waitFor();
+  await check(page, id("dns-form"));
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   if (phone) {
     await page.getByRole("button", { name: /^Actions for/ }).first().click();
     await check(page, id("menu"));
