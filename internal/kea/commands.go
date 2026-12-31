@@ -104,3 +104,16 @@ func (c *Client) ConfigWrite(ctx context.Context) error {
 	_, err := c.call(ctx, "config-write", nil)
 	return err
 }
+
+// SubnetUpdate replaces one subnet in Kea's memory. It needs the subnet_cmds hook.
+// The subnet must not contain reservations: Kea refuses them here and keeps its own.
+func (c *Client) SubnetUpdate(ctx context.Context, subnet json.RawMessage) error {
+	r, err := c.call(ctx, "subnet4-update", map[string]any{"subnet4": []json.RawMessage{subnet}})
+	if err != nil {
+		return err
+	}
+	if r.Result == ResultEmpty {
+		return fmt.Errorf("kea subnet4-update: %s: %w", r.Text, ErrNotFound)
+	}
+	return nil
+}

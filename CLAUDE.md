@@ -59,6 +59,9 @@ Log each external step with `s.logChange(...)`. It never fails the caller.
 
 Keep unknown reservation fields (option-data and so on): edit a copy of the reservation you read, don't rebuild it. Non-MAC reservations are `ReadOnly`.
 
+### Subnet settings (`inventory/subnetdoc.go`, `inventory/subnetsettings.go`)
+`subnetDoc` holds one subnet from `config-get` as generic JSON, so unknown fields survive. `apply` returns a changed copy and leaves untouched parts exactly as Kea had them. Never send `reservations` in `subnet4-update`: Kea refuses it and keeps the existing ones. The fingerprint (SHA-256 of the subnet without reservations) is the optimistic check. Encode what is sent with `keaJSON`: Kea uses one `\u00XX` escape per non-ASCII byte. If `subnet4-update` gets no answer, the old subnet is sent back.
+
 ### DNS links
 `store.dns_links` ties `(kea_subnet_id, hw_address)` to a DNS name and IP. A link is "broken" when its rewrite no longer exists in AdGuard. Moving or deleting a reservation can move or delete its rewrite (`UpdateDNS`/`DeleteDNS` flags). Exact duplicate rewrites are refused. Compare rewrites with `rewriteKey` (domain lower-cased).
 

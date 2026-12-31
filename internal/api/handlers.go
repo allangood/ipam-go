@@ -154,6 +154,31 @@ func (s *Server) keaSubnets(w http.ResponseWriter, r *http.Request) {
 	respond(w, subs, err)
 }
 
+func (s *Server) subnetSettings(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r, "id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	res, err := s.inv.SubnetSettings(r.Context(), id)
+	respond(w, res, err)
+}
+
+func (s *Server) updateSubnetSettings(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r, "id")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var in inventory.SubnetSettingsInput
+	if err := decode(w, r, &in); err != nil {
+		writeError(w, err)
+		return
+	}
+	res, err := s.inv.UpdateSubnetSettings(r.Context(), id, in)
+	respond(w, res, err)
+}
+
 func (s *Server) setHostNote(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Label string `json:"label"`

@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useKeaSubnets, useSubnets } from "../api/hooks";
 import type { Subnet } from "../api/types";
+import { SubnetSettingsModal } from "../components/SubnetSettingsModal";
 import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
 import { filterSubnets, subnetSort, type SubnetFilter, type SubnetKey } from "../lib/filters";
 import { notifyError, notifyOk } from "../lib/notify";
@@ -20,6 +21,7 @@ export function SubnetsPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
+  const [settingsFor, setSettingsFor] = useState<number | null>(null);
   const [kind, setKind] = useState<SubnetFilter>("all");
   const { sort, toggle } = useSort<SubnetKey>({ key: "cidr", dir: "asc" });
 
@@ -103,7 +105,7 @@ export function SubnetsPage() {
       {shown.length === 0 ? (
         <Text c="dimmed">{subnets.data.length === 0 ? "No subnets yet. Add one below or import them from Kea." : "No subnets match."}</Text>
       ) : (
-        <Table.ScrollContainer minWidth={560} type="native">
+        <Table.ScrollContainer minWidth={680} type="native">
           <Table striped>
             <Table.Thead>
               <Table.Tr>
@@ -125,6 +127,9 @@ export function SubnetsPage() {
                   </Table.Td>
                   <Table.Td>
                     <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      {s.keaSubnetId !== null && (
+                        <Button size="xs" variant="default" onClick={() => setSettingsFor(s.keaSubnetId)}>DHCP settings</Button>
+                      )}
                       <Button size="xs" variant="default" onClick={() => rename(s)}>Rename</Button>
                       <Button size="xs" color="red" variant="light" onClick={() => remove(s)}>Remove</Button>
                     </Group>
@@ -156,6 +161,7 @@ export function SubnetsPage() {
           </Stack>
         </form>
       </Paper>
+      {settingsFor !== null && <SubnetSettingsModal keaSubnetId={settingsFor} onClose={() => setSettingsFor(null)} />}
     </Stack>
   );
 }

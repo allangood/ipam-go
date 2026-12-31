@@ -19,7 +19,7 @@ import (
 	"ipam/internal/store"
 )
 
-type stubKea struct{ gotHW string }
+type stubKea struct{ gotHW, config string }
 
 func (k *stubKea) Leases(context.Context) ([]kea.Lease, error)                    { return nil, nil }
 func (k *stubKea) Reservations(context.Context, int64) ([]kea.Reservation, error) { return nil, nil }
@@ -31,11 +31,15 @@ func (k *stubKea) AddReservation(context.Context, kea.Reservation) error    { re
 func (k *stubKea) UpdateReservation(context.Context, kea.Reservation) error { return nil }
 func (k *stubKea) DeleteReservation(context.Context, int64, string) error   { return nil }
 func (k *stubKea) ConfigGet(context.Context) (json.RawMessage, error) {
+	if k.config != "" {
+		return json.RawMessage(k.config), nil
+	}
 	return json.RawMessage(`{}`), nil
 }
-func (k *stubKea) ConfigWrite(context.Context) error             { return nil }
-func (k *stubKea) Subnets(context.Context) ([]kea.Subnet, error) { return nil, nil }
-func (k *stubKea) Version(context.Context) (string, error)       { return "3.2.1", nil }
+func (k *stubKea) SubnetUpdate(context.Context, json.RawMessage) error { return nil }
+func (k *stubKea) ConfigWrite(context.Context) error                   { return nil }
+func (k *stubKea) Subnets(context.Context) ([]kea.Subnet, error)       { return nil, nil }
+func (k *stubKea) Version(context.Context) (string, error)             { return "3.2.1", nil }
 
 type stubDNS struct{}
 
@@ -269,5 +273,31 @@ func TestChangelogQueryParams(t *testing.T) {
 	}
 	if rec := ts.do(t, "GET", "/api/changelog?sort=details", "", c); rec.Code != 400 {
 		t.Fatalf("bad sort: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestSubnetSettingsRoutes(t *testing.T) {
+	ts := newTestServer(t)
+	const path = "/api/kea/subnets/1/settings"
+	if rec := ts.do(t, "GET", path, "", nil); rec.Code != 401 {
+		t.Fatalf("no session: %d", rec.Code)
+	}
+	c := ts.login(t)
+	if rec := ts.do(t, "GET", path, "", c); rec.Code != 404 {
+		t.Fatalf("unknown subnet: %d", rec.Code)
+	}
+	ts.kea.config = `{"Dhcp4":{"valid-lifetime":7200,"subnet4":[{"id":1,"subnet":"10.0.0.0/24","pools":[]}]}}`
+	rec := ts.do(t, "GET", path, "", c)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"cidr":"10.0.0.0/24"`) {
+		t.Fatalf("get: %d %s", rec.Code, rec.Body)
+	}
+	if rec := ts.do(t, "PUT", path, `{"expectedFingerprint":"old"}`, c); rec.Code != 409 {
+		t.Fatalf("conflict: %d %s", rec.Code, rec.Body)
+	}
+	if rec := ts.do(t, "PUT", path, `{"pools":`, c); rec.Code != 400 {
+		t.Fatalf("broken JSON: %d", rec.Code)
+	}
+	if rec := ts.do(t, "GET", "/api/kea/subnets/abc/settings", "", c); rec.Code != 400 {
+		t.Fatalf("bad id: %d", rec.Code)
 	}
 }

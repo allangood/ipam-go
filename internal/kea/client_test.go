@@ -279,3 +279,31 @@ func TestTimeout(t *testing.T) {
 		t.Fatal("expected timeout error")
 	}
 }
+
+func TestSubnetUpdate(t *testing.T) {
+	reply := `[{"result":0,"text":"IPv4 subnet updated"}]`
+	var got struct {
+		Command   string `json:"command"`
+		Arguments struct {
+			Subnet4 []map[string]any `json:"subnet4"`
+		} `json:"arguments"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		w.Write([]byte(reply))
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "u", "p", "", time.Second)
+	if err := c.SubnetUpdate(context.Background(), json.RawMessage(`{"id":1,"subnet":"10.0.0.0/24"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got.Command != "subnet4-update" || len(got.Arguments.Subnet4) != 1 || got.Arguments.Subnet4[0]["subnet"] != "10.0.0.0/24" {
+		t.Fatalf("sent %+v", got)
+	}
+	reply = `[{"result":3,"text":"no such subnet"}]`
+	if err := c.SubnetUpdate(context.Background(), json.RawMessage(`{"id":9}`)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+}

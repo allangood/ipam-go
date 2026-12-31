@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ type fakeKea struct {
 	noUpdate     bool
 	calls        []string
 	config       string
+	sentSubnets  []string          // raw subnet4-update bodies
 	hook         map[string]func() // runs inside the named call, before it acts (lock held)
 }
 
@@ -199,6 +201,59 @@ func (f *fakeKea) ConfigWrite(ctx context.Context) error {
 		return err
 	}
 	return f.record("ConfigWrite")
+}
+
+func decodeNumbers(b []byte, v any) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	return d.Decode(v)
+}
+
+// SubnetUpdate replaces the subnet in config. Like Kea, it refuses reservations and keeps the existing ones.
+func (f *fakeKea) SubnetUpdate(ctx context.Context, subnet json.RawMessage) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := live(ctx); err != nil {
+		return err
+	}
+	f.sentSubnets = append(f.sentSubnets, string(subnet))
+	if err := f.record("SubnetUpdate"); err != nil {
+		return err
+	}
+	var in, cfg map[string]any
+	if err := decodeNumbers(subnet, &in); err != nil {
+		return err
+	}
+	if _, ok := in["reservations"]; ok {
+		return &kea.Error{Command: "subnet4-update", Result: 1, Text: "must not specify host reservations with 'subnet4-update'."}
+	}
+	if err := decodeNumbers([]byte(f.config), &cfg); err != nil {
+		return err
+	}
+	dhcp := cfg["Dhcp4"].(map[string]any)
+	lists := []any{dhcp["subnet4"]}
+	if nets, ok := dhcp["shared-networks"].([]any); ok {
+		for _, n := range nets {
+			lists = append(lists, n.(map[string]any)["subnet4"])
+		}
+	}
+	for _, l := range lists {
+		subs, _ := l.([]any)
+		for i, s := range subs {
+			old := s.(map[string]any)
+			if fmt.Sprint(old["id"]) != fmt.Sprint(in["id"]) {
+				continue
+			}
+			if rs, ok := old["reservations"]; ok {
+				in["reservations"] = rs
+			}
+			subs[i] = in
+			b, err := json.Marshal(cfg)
+			f.config = string(b)
+			return err
+		}
+	}
+	return kea.ErrNotFound
 }
 
 // fakeDNS behaves like AdGuard Home: it accepts duplicates and ignores deletes of missing rewrites.
