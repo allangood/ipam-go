@@ -69,3 +69,31 @@ test("read-only rows show a badge instead of actions, and cards give the reason"
   expect(within(first).getByText("Change it in Kea.")).toBeInTheDocument();
   expect(within(first).queryByRole("button")).not.toBeInTheDocument();
 });
+
+test.each(["wide", "phone"] as const)("%s: actions and switches in an openable row don't open it", async (size) => {
+  setScreen(size);
+  const onOpen = vi.fn();
+  const onEdit = vi.fn();
+  const withSwitch: Column<Row>[] = [...columns, { key: "on", label: "On", priority: "always", render: (r) => <input type="checkbox" aria-label={`Scan ${r.id}`} /> }];
+  renderWithProviders(<DataList {...base} columns={withSwitch} onOpen={onOpen} actions={() => [{ label: "Edit", icon: EditIcon, onClick: onEdit }]} />);
+  await userEvent.click(screen.getByLabelText("Scan 10.0.0.1"));
+  if (size === "phone") {
+    await userEvent.click(screen.getByRole("button", { name: "Actions for 10.0.0.1" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+  } else {
+    await userEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
+  }
+  expect(onEdit).toHaveBeenCalledOnce();
+  expect(onOpen).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("nas"));
+  expect(onOpen).toHaveBeenCalledOnce();
+});
+
+test("selecting text in a row to copy it doesn't open the row", async () => {
+  const onOpen = vi.fn();
+  renderWithProviders(<DataList {...base} onOpen={onOpen} />);
+  const cell = screen.getByText("nas");
+  await userEvent.pointer([{ keys: "[MouseLeft>]", target: cell, offset: 0 }, { target: cell, offset: 3 }, { keys: "[/MouseLeft]" }]);
+  expect(window.getSelection()?.toString()).toBe("nas");
+  expect(onOpen).not.toHaveBeenCalled();
+});

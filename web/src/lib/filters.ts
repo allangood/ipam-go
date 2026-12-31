@@ -96,3 +96,7 @@ export const subnetSort: Record<SubnetKey, (s: Subnet) => SortValue> = {
   kea: (s) => s.keaSubnetId,
   scan: (s) => (s.scanEnabled ? 0 : 1),
 };
+
+/** Why a reservation can only be changed in Kea, or null. */
+export const readOnlyReason = (r: Reservation) =>
+  r.readOnly ? `Identified by ${r.identifierType}, not a MAC address. Change it in Kea directly.` : null;
