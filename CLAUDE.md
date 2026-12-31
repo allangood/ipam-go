@@ -83,9 +83,16 @@ Keep unknown reservation fields (option-data and so on): edit a copy of the rese
 - All HTTP goes through `api<T>()` in `api/client.ts`. It throws `ApiError` (status, detail, step, warnings) and dispatches `ipam:unauthorized` on a 401. `App.tsx` listens for it and returns to the login page.
 - Queries live in `api/hooks.ts` with keys from `qk`. TS types in `api/types.ts` mirror the Go JSON tags (camelCase).
 - After a mutation, call `qc.invalidateQueries()` (all queries). Data comes from several systems, so a broad refresh is the norm.
-- Wrap mutations that can return 422 in `withConfirm(send)` (`lib/confirm.ts`).
+- Wrap mutations that can return 422 in `withConfirm(send)` (`lib/confirm.ts`). It asks in the app's dialog.
 - User feedback: `notifyOk` / `notifyError` / `notifyWarn` (`lib/notify.ts`). Show `DNSError` from mutation results as a warning, not as a failure.
 - Pure logic goes in `lib/*.ts` with unit tests. Component tests use `renderWithProviders` from `test/render.tsx`.
+- Pages are built from shared parts: `PageHeader`, `FilterBar`, `DataList` (table, or cards on a phone), `FormModal` and the list states in `PageParts.tsx`. Pages describe columns and actions; they don't lay out tables themselves.
+- `useScreen()` (`lib/screen.ts`) gives `phone`, `medium` or `wide`. Tests use `setScreen(...)`.
+- Every add or edit is a form in a `FormModal`, mounted only while open. Forms use `useFormBusy()` and `FormActions`.
+- Never use `window.confirm` or `window.prompt`. Ask with `confirmAction(...)` (`lib/confirm.ts`), which resolves to null when the user cancels.
+- The verb is "Delete", it is red and always the last action. Row actions are `RowActionItem`s; set `blocked` to say why one is unavailable.
+- Colors live in `theme.ts` and `app.css`. Icons are Material Symbols, outlined, weight 300.
+- `dev/ui-check.mjs` opens every page in a real browser at three sizes and fails on overflow, small touch targets and low contrast. Copy it to an empty folder, `npm i playwright axe-core` there, and run it in the matching `mcr.microsoft.com/playwright` image against the dev app.
 - The configured DNS domain comes from `/me` (`dnsDomain`) and is passed to pages as a prop.
 
 ## Testing

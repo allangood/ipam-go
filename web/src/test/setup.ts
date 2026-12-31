@@ -20,3 +20,8 @@ class ResizeObserverStub {
   disconnect() {}
 }
 (window as unknown as { ResizeObserver: unknown }).ResizeObserver = ResizeObserverStub;
+
+const wide = window.matchMedia;
+afterEach(() => {
+  window.matchMedia = wide;
+});

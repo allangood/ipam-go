@@ -65,7 +65,7 @@ test("adds and removes pools and uses the default lease time", async () => {
   const onClose = vi.fn();
   renderWithProviders(<SubnetSettingsModal keaSubnetId={1} onClose={onClose} />);
   await userEvent.click(await screen.findByRole("button", { name: "Add pool" }));
-  await userEvent.click(screen.getByRole("button", { name: "Remove pool 1" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete pool 1" }));
   await userEvent.type(screen.getByLabelText("Pool 1 start"), "192.168.1.20");
   await userEvent.type(screen.getByLabelText("Pool 1 end"), "192.168.1.30");
   await userEvent.click(screen.getByRole("button", { name: "Use server default" }));

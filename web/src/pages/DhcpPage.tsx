@@ -1,49 +1,80 @@
 import { useState } from "react";
-import { Alert, Badge, Button, Code, Group, Loader, Modal, Select, Table, Tabs, Text, Tooltip } from "@mantine/core";
-import { useQueryClient } from "@tanstack/react-query";
-import { api, describeError } from "../api/client";
+import { Alert, Badge, Button, Group, Select, Stack, Tabs } from "@mantine/core";
 import { useKeaSubnets, useLeases, useReservations } from "../api/hooks";
-import type { Lease, MutationResult, Reservation } from "../api/types";
-import { AddLinkIcon, BookmarkAddIcon, DeleteIcon, DnsIcon, EditIcon, RestoreIcon } from "../components/icons";
+import type { Lease, Reservation } from "../api/types";
+import { DataList, type Column } from "../components/DataList";
+import { DnsNameForm, type DnsTarget } from "../components/DnsNameForm";
+import { FilterBar, shownOf } from "../components/FilterBar";
+import { FormModal } from "../components/FormModal";
+import { AddIcon, AddLinkIcon, BookmarkAddIcon, DeleteIcon, DnsIcon, EditIcon, RestoreIcon } from "../components/icons";
+import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
 import { ReservationForm } from "../components/ReservationForm";
 import { RewriteForm } from "../components/RewriteForm";
-import { ActionsTh, RowAction, RowActions } from "../components/RowAction";
-import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
+import { useSort } from "../components/TableTools";
+import { useDeleteReservation } from "../lib/deleteReservation";
 import { suggestDnsName } from "../lib/dns";
 import {
   filterLeases, filterReservations, leaseSort, reservationSort, subnetIds,
   type LeaseFilter, type LeaseKey, type ReservationFilter, type ReservationKey,
 } from "../lib/filters";
 import { formatTime } from "../lib/format";
-import { notifyError, notifyOk, notifyWarn } from "../lib/notify";
 import { sortRows } from "../lib/table";
 
 function SubnetSelect({ ids, value, onChange }: { ids: number[]; value: number | null; onChange: (v: number | null) => void }) {
   return (
     <Select
-      w={{ base: "100%", xs: 160 }}
-      aria-label="Subnet"
-      placeholder="All subnets"
+      w={{ base: "100%", sm: 160 }} aria-label="Subnet" placeholder="All subnets" clearable
       data={ids.map((id) => ({ value: String(id), label: `Subnet ${id}` }))}
-      value={value === null ? null : String(value)}
-      onChange={(v) => onChange(v === null ? null : Number(v))}
-      clearable
+      value={value === null ? null : String(value)} onChange={(v) => onChange(v === null ? null : Number(v))}
     />
   );
 }
 
 export function DhcpPage({ domain }: { domain: string }) {
+  const [tab, setTab] = useState<string | null>("leases");
   return (
-    <Tabs defaultValue="leases" keepMounted={false}>
-      <Tabs.List>
-        <Tabs.Tab value="leases">Leases</Tabs.Tab>
-        <Tabs.Tab value="reservations">Reservations</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="leases" pt="md"><LeasesTab domain={domain} /></Tabs.Panel>
-      <Tabs.Panel value="reservations" pt="md"><ReservationsTab domain={domain} /></Tabs.Panel>
-    </Tabs>
+    <Stack>
+      <PageHeader title="DHCP">
+        {tab === "reservations" && <AddReservation domain={domain} />}
+      </PageHeader>
+      <Tabs value={tab} onChange={setTab} keepMounted={false}>
+        <Tabs.List>
+          <Tabs.Tab value="leases">Leases</Tabs.Tab>
+          <Tabs.Tab value="reservations">Reservations</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="leases" pt="md"><LeasesTab domain={domain} /></Tabs.Panel>
+        <Tabs.Panel value="reservations" pt="md"><ReservationsTab domain={domain} /></Tabs.Panel>
+      </Tabs>
+    </Stack>
   );
 }
+
+/** The button and its form. The button is there only when the list has loaded, like on the DNS page. */
+function AddReservation({ domain }: { domain: string }) {
+  const list = useReservations();
+  const keaSubnets = useKeaSubnets();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      {list.isSuccess && <Button leftSection={<AddIcon />} onClick={() => setOpen(true)}>Add reservation</Button>}
+      {open && (
+        <FormModal title="Add reservation" onClose={close}>
+          <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} onDone={close} onCancel={close} />
+        </FormModal>
+      )}
+    </>
+  );
+}
+
+const leaseColumns: Column<Lease>[] = [
+  { key: "ip", label: "IP", priority: "title", render: (l) => <span className="mono">{l.ipAddress}</span> },
+  { key: "hostname", label: "Hostname", priority: "always", render: (l) => l.hostname },
+  { key: "mac", label: "MAC", priority: "always", render: (l) => <span className="mono">{l.hwAddress}</span> },
+  { key: "subnet", label: "Subnet", priority: "wide", render: (l) => l.subnetId },
+  { key: "expires", label: "Expires", priority: "always", render: (l) => formatTime(l.expires) },
+  { key: "reserved", label: "Reserved", priority: "always", sortable: false, render: (l) => l.reserved && <Badge color="violet">Reserved</Badge> },
+];
 
 function LeasesTab({ domain }: { domain: string }) {
   const leases = useLeases();
@@ -52,232 +83,136 @@ function LeasesTab({ domain }: { domain: string }) {
   const [search, setSearch] = useState("");
   const [subnetId, setSubnetId] = useState<number | null>(null);
   const [kind, setKind] = useState<LeaseFilter>("all");
-  const { sort, toggle } = useSort<LeaseKey>({ key: "ip", dir: "asc" });
+  const { sort, setSort, toggle } = useSort<LeaseKey>({ key: "ip", dir: "asc" });
 
-  if (leases.isPending) return <Loader />;
-  if (leases.isError) return <Alert color="red">{describeError(leases.error)}</Alert>;
-  if (leases.data.length === 0) return <Text c="dimmed">No active leases.</Text>;
+  if (leases.isPending) return <ListSkeleton />;
+  if (leases.isError) return <LoadError error={leases.error} onRetry={() => void leases.refetch()} />;
+  if (leases.data.length === 0) return <EmptyState message="No active leases." />;
   const shown = sortRows(filterLeases(leases.data, search, subnetId, kind), sort, leaseSort);
   return (
-    <>
-      <Group mb="md">
-        <SearchInput placeholder="Search IP, MAC, hostname…" value={search} onChange={setSearch} />
-        <SubnetSelect ids={subnetIds(leases.data)} value={subnetId} onChange={setSubnetId} />
-        <Select
-          w={{ base: "100%", xs: 180 }}
-          aria-label="Lease type"
-          data={[
-            { value: "all", label: "All leases" },
-            { value: "dynamic", label: "Not reserved" },
-            { value: "reserved", label: "Reserved" },
-          ]}
-          value={kind}
-          onChange={(v) => setKind((v as LeaseFilter | null) ?? "all")}
-          allowDeselect={false}
+    <Stack>
+      <FilterBar
+        search={search} onSearch={setSearch} placeholder="Search IP, MAC, hostname…"
+        active={(subnetId === null ? 0 : 1) + (kind === "all" ? 0 : 1)} onClear={() => { setSubnetId(null); setKind("all"); }}
+        count={shownOf(shown.length, leases.data.length)} sort={sort} onSort={setSort}
+        sortOptions={leaseColumns.filter((c) => c.sortable !== false).map((c) => ({ value: c.key as LeaseKey, label: c.label }))}
+        filters={
+          <>
+            <SubnetSelect ids={subnetIds(leases.data)} value={subnetId} onChange={setSubnetId} />
+            <Select
+              w={{ base: "100%", sm: 180 }} aria-label="Lease type" value={kind} allowDeselect={false}
+              onChange={(v) => setKind((v as LeaseFilter | null) ?? "all")}
+              data={[{ value: "all", label: "All leases" }, { value: "dynamic", label: "Not reserved" }, { value: "reserved", label: "Reserved" }]}
+            />
+          </>
+        }
+      />
+      {shown.length === 0 ? <EmptyState message="No leases match." /> : (
+        <DataList
+          label="Leases" rows={shown} rowKey={(l) => `${l.subnetId}-${l.ipAddress}`} rowName={(l) => l.ipAddress} columns={leaseColumns} sort={sort} onSort={toggle}
+          actions={(l) => (l.reserved ? [] : [{ label: "Convert to reserved", icon: BookmarkAddIcon, onClick: () => setConvert(l) }])}
         />
-        <FilterCount shown={shown.length} total={leases.data.length} />
-      </Group>
-      {shown.length === 0 ? <Text c="dimmed">No leases match.</Text> : (
-        <Table.ScrollContainer minWidth={640} type="native">
-          <Table striped highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <SortTh k="ip" sort={sort} onSort={toggle}>IP</SortTh>
-                <SortTh k="mac" sort={sort} onSort={toggle}>MAC</SortTh>
-                <SortTh k="hostname" sort={sort} onSort={toggle}>Hostname</SortTh>
-                <SortTh k="subnet" sort={sort} onSort={toggle}>Subnet</SortTh>
-                <SortTh k="expires" sort={sort} onSort={toggle}>Expires</SortTh>
-                <ActionsTh />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {shown.map((l) => (
-                <Table.Tr key={`${l.subnetId}-${l.ipAddress}`}>
-                  <Table.Td><Code>{l.ipAddress}</Code></Table.Td>
-                  <Table.Td>{l.hwAddress}</Table.Td>
-                  <Table.Td>{l.hostname || "—"}</Table.Td>
-                  <Table.Td>{l.subnetId}</Table.Td>
-                  <Table.Td>{formatTime(l.expires)}</Table.Td>
-                  <Table.Td>
-                    <RowActions>
-                      {l.reserved ? (
-                        <Badge color="violet" variant="light" miw="max-content">Reserved</Badge>
-                      ) : (
-                        <RowAction label="Convert to reserved" icon={BookmarkAddIcon} onClick={() => setConvert(l)} />
-                      )}
-                    </RowActions>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
       )}
-      <Modal opened={convert !== null} onClose={() => setConvert(null)} title="Convert to reserved">
-        {convert && (
+      {convert && (
+        <FormModal title="Convert to reserved" onClose={() => setConvert(null)}>
           <ReservationForm
-            keaSubnets={keaSubnets.data ?? []}
-            domain={domain}
-            initial={{
-              subnetId: convert.subnetId, hwAddress: convert.hwAddress, ipAddress: convert.ipAddress,
-              hostname: convert.hostname, dnsName: convert.suggestedDnsName,
-            }}
-            onDone={() => setConvert(null)}
-            onCancel={() => setConvert(null)}
+            keaSubnets={keaSubnets.data ?? []} domain={domain}
+            initial={{ subnetId: convert.subnetId, hwAddress: convert.hwAddress, ipAddress: convert.ipAddress, hostname: convert.hostname, dnsName: convert.suggestedDnsName }}
+            onDone={() => setConvert(null)} onCancel={() => setConvert(null)}
           />
-        )}
-      </Modal>
-    </>
+        </FormModal>
+      )}
+    </Stack>
   );
 }
 
+const reservationColumns: Column<Reservation>[] = [
+  { key: "ip", label: "IP", priority: "title", render: (r) => <span className="mono">{r.ipAddress}</span> },
+  { key: "hostname", label: "Hostname", priority: "always", render: (r) => r.hostname },
+  { key: "identifier", label: "Identifier", priority: "always", render: (r) => <span className="mono">{r.readOnly ? `${r.identifierType} ${r.identifier}` : r.hwAddress}</span> },
+  {
+    key: "dns", label: "DNS name", priority: "always",
+    render: (r) => r.dnsName && <Group gap="xs"><span className="wrap">{r.dnsName}</span>{r.dnsLinkBroken && <Badge color="red">Missing in AdGuard</Badge>}</Group>,
+  },
+  { key: "subnet", label: "Subnet", priority: "wide", render: (r) => r.subnetId },
+];
+
 function ReservationsTab({ domain }: { domain: string }) {
-  const qc = useQueryClient();
   const list = useReservations();
   const keaSubnets = useKeaSubnets();
-  const [adding, setAdding] = useState(false);
+  const remove = useDeleteReservation();
   const [editing, setEditing] = useState<Reservation | null>(null);
   const [editingDns, setEditingDns] = useState<Reservation | null>(null);
+  const [addingDns, setAddingDns] = useState<DnsTarget | null>(null);
   const [search, setSearch] = useState("");
   const [subnetId, setSubnetId] = useState<number | null>(null);
   const [kind, setKind] = useState<ReservationFilter>("all");
-  const { sort, toggle } = useSort<ReservationKey>({ key: "ip", dir: "asc" });
+  const { sort, setSort, toggle } = useSort<ReservationKey>({ key: "ip", dir: "asc" });
 
-  async function remove(r: Reservation) {
-    if (!window.confirm(`Delete the reservation ${r.ipAddress} for ${r.hwAddress}?`)) return;
-    const deleteDns = !!r.dnsName && window.confirm(`Also delete the DNS name ${r.dnsName}?`);
-    try {
-      const res = await api<MutationResult>("DELETE", `/reservations/${r.subnetId}/${encodeURIComponent(r.hwAddress)}`, {
-        expectedIpAddress: r.ipAddress,
-        deleteDns,
-      });
-      await qc.invalidateQueries();
-      if (res.dnsError) notifyWarn("Reservation deleted, but the DNS name was not", res.dnsError);
-      else notifyOk("Reservation deleted");
-    } catch (e) {
-      notifyError(e, "Delete failed");
-    }
-  }
+  const dnsAction = (r: Reservation) => {
+    if (r.dnsName && !r.dnsLinkBroken) return { label: "Edit DNS name", icon: DnsIcon, onClick: () => setEditingDns(r) };
+    const target = { subnetId: r.subnetId, hwAddress: r.hwAddress, ipAddress: r.ipAddress, name: r.dnsName || suggestDnsName(r.hostname, domain), recreate: r.dnsLinkBroken };
+    return { label: r.dnsLinkBroken ? "Recreate DNS name" : "Add DNS name", icon: r.dnsLinkBroken ? RestoreIcon : AddLinkIcon, onClick: () => setAddingDns(target) };
+  };
 
-  async function attachDns(r: Reservation) {
-    const name = window.prompt("DNS name for this reservation", r.dnsName || suggestDnsName(r.hostname, domain))?.trim();
-    if (!name) return;
-    try {
-      await api("POST", `/reservations/${r.subnetId}/${encodeURIComponent(r.hwAddress)}/dns`, { dnsName: name });
-      await qc.invalidateQueries();
-      notifyOk(`DNS name ${name} added`);
-    } catch (e) {
-      notifyError(e, "Adding the DNS name failed");
-    }
-  }
-
-  if (list.isPending) return <Loader />;
-  if (list.isError) return <Alert color="red">{describeError(list.error)}</Alert>;
+  if (list.isPending) return <ListSkeleton />;
+  if (list.isError) return <LoadError error={list.error} onRetry={() => void list.refetch()} />;
   const all = list.data.reservations;
   const shown = sortRows(filterReservations(all, search, subnetId, kind), sort, reservationSort);
   return (
-    <>
-      <Group justify="space-between" mb="md">
-        {list.data.dnsError ? (
-          <Alert color="orange" title="AdGuard unreachable">DNS links can't be checked right now: {list.data.dnsError}</Alert>
-        ) : (
-          <span />
-        )}
-        <Button onClick={() => setAdding(true)}>Add reservation</Button>
-      </Group>
-      <Group mb="md">
-        <SearchInput placeholder="Search MAC, IP, hostname, DNS name…" value={search} onChange={setSearch} />
-        <SubnetSelect ids={subnetIds(all)} value={subnetId} onChange={setSubnetId} />
-        <Select
-          w={{ base: "100%", xs: 200 }}
-          aria-label="Reservation type"
-          data={[
-            { value: "all", label: "All reservations" },
-            { value: "withDns", label: "With a DNS name" },
-            { value: "withoutDns", label: "Without a DNS name" },
-            { value: "broken", label: "DNS missing in AdGuard" },
-            { value: "readOnly", label: "Read-only" },
-          ]}
-          value={kind}
-          onChange={(v) => setKind((v as ReservationFilter | null) ?? "all")}
-          allowDeselect={false}
-        />
-        <FilterCount shown={shown.length} total={all.length} />
-      </Group>
-      {shown.length === 0 ? (
-        <Text c="dimmed">{all.length === 0 ? "No reservations yet." : "No reservations match."}</Text>
-      ) : (
-        <Table.ScrollContainer minWidth={720} type="native">
-          <Table striped highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <SortTh k="subnet" sort={sort} onSort={toggle}>Subnet</SortTh>
-                <SortTh k="identifier" sort={sort} onSort={toggle}>Identifier</SortTh>
-                <SortTh k="ip" sort={sort} onSort={toggle}>IP</SortTh>
-                <SortTh k="hostname" sort={sort} onSort={toggle}>Hostname</SortTh>
-                <SortTh k="dns" sort={sort} onSort={toggle}>DNS name</SortTh>
-                <ActionsTh />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {shown.map((r) => (
-                <Table.Tr key={`${r.subnetId}-${r.identifierType}-${r.identifier}`}>
-                  <Table.Td>{r.subnetId}</Table.Td>
-                  <Table.Td>{r.readOnly ? `${r.identifierType} ${r.identifier}` : r.hwAddress}</Table.Td>
-                  <Table.Td><Code>{r.ipAddress}</Code></Table.Td>
-                  <Table.Td>{r.hostname || "—"}</Table.Td>
-                  <Table.Td>
-                    <Group gap="xs">
-                      {r.dnsName || "—"}
-                      {r.dnsLinkBroken && <Badge color="red" variant="light">missing in AdGuard</Badge>}
-                    </Group>
-                  </Table.Td>
-                  <Table.Td>
-                    {r.readOnly ? (
-                      <Tooltip label={`Identified by ${r.identifierType}, not a MAC address: change it in Kea directly`}>
-                        <Text size="xs" c="dimmed" ta="right">read-only</Text>
-                      </Tooltip>
-                    ) : (
-                      <RowActions>
-                        {(!r.dnsName || r.dnsLinkBroken) && (
-                          <RowAction
-                            label={r.dnsLinkBroken ? "Recreate DNS" : "Add DNS"}
-                            icon={r.dnsLinkBroken ? RestoreIcon : AddLinkIcon}
-                            onClick={() => attachDns(r)}
-                          />
-                        )}
-                        {r.dnsName && !r.dnsLinkBroken && (
-                          <RowAction label="Edit DNS" icon={DnsIcon} onClick={() => setEditingDns(r)} />
-                        )}
-                        <RowAction label="Edit" icon={EditIcon} onClick={() => setEditing(r)} />
-                        <RowAction label="Delete" icon={DeleteIcon} color="red" onClick={() => remove(r)} />
-                      </RowActions>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      )}
-      <Modal opened={adding} onClose={() => setAdding(false)} title="Add reservation">
-        <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
-      </Modal>
-      <Modal opened={editingDns !== null} onClose={() => setEditingDns(null)} title="Edit DNS name">
-        {editingDns && (
-          <RewriteForm
-            domain={domain}
-            old={{ domain: editingDns.dnsName, answer: editingDns.ipAddress }}
-            onDone={() => setEditingDns(null)}
-            onCancel={() => setEditingDns(null)}
+    <Stack>
+      {list.data.dnsError && <Alert color="orange" title="AdGuard can't be reached">DNS links can't be checked right now: {list.data.dnsError}</Alert>}
+      {all.length === 0 ? <EmptyState message="No reservations yet." /> : (
+        <>
+          <FilterBar
+            search={search} onSearch={setSearch} placeholder="Search MAC, IP, hostname, DNS name…"
+            active={(subnetId === null ? 0 : 1) + (kind === "all" ? 0 : 1)} onClear={() => { setSubnetId(null); setKind("all"); }}
+            count={shownOf(shown.length, all.length)} sort={sort} onSort={setSort}
+            sortOptions={reservationColumns.map((c) => ({ value: c.key as ReservationKey, label: c.label }))}
+            filters={
+              <>
+                <SubnetSelect ids={subnetIds(all)} value={subnetId} onChange={setSubnetId} />
+                <Select
+                  w={{ base: "100%", sm: 220 }} aria-label="Reservation type" value={kind} allowDeselect={false}
+                  onChange={(v) => setKind((v as ReservationFilter | null) ?? "all")}
+                  data={[
+                    { value: "all", label: "All reservations" }, { value: "withDns", label: "With a DNS name" },
+                    { value: "withoutDns", label: "Without a DNS name" }, { value: "broken", label: "DNS missing in AdGuard" },
+                    { value: "readOnly", label: "Read-only" },
+                  ]}
+                />
+              </>
+            }
           />
-        )}
-      </Modal>
-      <Modal opened={editing !== null} onClose={() => setEditing(null)} title="Edit reservation">
-        {editing && (
+          {shown.length === 0 ? <EmptyState message="No reservations match." /> : (
+            <DataList
+              label="Reservations" rows={shown} rowKey={(r) => `${r.subnetId}-${r.identifierType}-${r.identifier}-${r.ipAddress}`} rowName={(r) => r.ipAddress}
+              columns={reservationColumns} sort={sort} onSort={toggle}
+              readOnly={(r) => (r.readOnly ? `Identified by ${r.identifierType}, not a MAC address. Change it in Kea directly.` : null)}
+              actions={(r) => [
+                dnsAction(r),
+                { label: "Edit", icon: EditIcon, onClick: () => setEditing(r) },
+                { label: "Delete", icon: DeleteIcon, danger: true, onClick: () => void remove(r) },
+              ]}
+            />
+          )}
+        </>
+      )}
+      {editing && (
+        <FormModal title="Edit reservation" onClose={() => setEditing(null)}>
           <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} edit={editing} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />
-        )}
-      </Modal>
-    </>
+        </FormModal>
+      )}
+      {editingDns && (
+        <FormModal title="Edit DNS name" onClose={() => setEditingDns(null)}>
+          <RewriteForm domain={domain} old={{ domain: editingDns.dnsName, answer: editingDns.ipAddress }} onDone={() => setEditingDns(null)} onCancel={() => setEditingDns(null)} />
+        </FormModal>
+      )}
+      {addingDns && (
+        <FormModal title={addingDns.recreate ? "Recreate DNS name" : "Add DNS name"} onClose={() => setAddingDns(null)}>
+          <DnsNameForm target={addingDns} domain={domain} onDone={() => setAddingDns(null)} onCancel={() => setAddingDns(null)} />
+        </FormModal>
+      )}
+    </Stack>
   );
 }

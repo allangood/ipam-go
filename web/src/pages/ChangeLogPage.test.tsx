@@ -26,3 +26,25 @@ test("search and sort are sent to the server", async () => {
   await waitFor(() => expect(urls.at(-1)).toBe("/api/changelog?limit=50&offset=0&q=nas&sort=action&order=asc"));
   expect(screen.getByText("1 matching")).toBeInTheDocument();
 });
+
+test("a change opens its full message and details", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    changes: [{ id: 1, time: "2026-12-29T10:00:00Z", action: "dns.add", target: "nas.lan", details: { answer: "10.0.0.5" }, result: "error", message: "timed out" }],
+    total: 1,
+  }), { status: 200 })));
+  renderWithProviders(<ChangeLogPage />);
+  await userEvent.click(await screen.findByText("nas.lan"));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("timed out");
+  expect(dialog).toHaveTextContent('"answer": "10.0.0.5"');
+});
+
+test("the details say in words that a change failed, even without a message", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    changes: [{ id: 1, time: "2026-12-29T10:00:00Z", action: "dns.add", target: "nas.lan", details: {}, result: "error", message: "" }],
+    total: 1,
+  }), { status: 200 })));
+  renderWithProviders(<ChangeLogPage />);
+  await userEvent.click(await screen.findByText("nas.lan"));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Error");
+});

@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { Alert, Button, Group, Stack, TextInput } from "@mantine/core";
+import { Alert, Stack, TextInput } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import type { RewriteView } from "../api/types";
-import { withConfirm, type Ask } from "../lib/confirm";
+import { confirmAction, withConfirm, type Ask } from "../lib/confirm";
 import { notifyOk } from "../lib/notify";
+import { FormActions, useFormBusy } from "./FormModal";
 
 interface Props {
   old?: RewriteView;
@@ -15,21 +16,24 @@ interface Props {
   onDone: () => void;
   onCancel: () => void;
   ask?: Ask;
-  confirmLinked?: (message: string) => boolean;
+  confirmLinked?: (message: string) => boolean | Promise<boolean>;
 }
 
-export function RewriteForm({ old, domain = "", defaultName, defaultAnswer, onDone, onCancel, ask, confirmLinked = (m) => window.confirm(m) }: Props) {
+const askLinked = async (message: string) =>
+  (await confirmAction({ title: "This name belongs to a reservation", message, action: "Change DNS name" })) !== null;
+
+export function RewriteForm({ old, domain = "", defaultName, defaultAnswer, onDone, onCancel, ask, confirmLinked = askLinked }: Props) {
   const qc = useQueryClient();
   const [name, setName] = useState(old?.domain ?? defaultName ?? "");
   const [answer, setAnswer] = useState(old?.answer ?? defaultAnswer ?? "");
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useFormBusy();
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (old?.link && !confirmLinked(
+    if (old?.link && !(await confirmLinked(
       `${old.domain} belongs to the reservation for ${old.link.hwAddress} (Kea subnet ${old.link.keaSubnetId}). Change it anyway?`,
-    )) {
+    ))) {
       return;
     }
     setError(null);
@@ -67,10 +71,7 @@ export function RewriteForm({ old, domain = "", defaultName, defaultAnswer, onDo
         />
         <TextInput label="Answer" description="An IP address, or a host name for CNAME-style rewrites" value={answer} onChange={(e) => setAnswer(e.currentTarget.value)} required />
         {error && <Alert color="red">{error}</Alert>}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>Cancel</Button>
-          <Button type="submit" loading={busy}>{old ? "Save" : "Add"}</Button>
-        </Group>
+        <FormActions submit={old ? "Save" : "Add"} onCancel={onCancel} busy={busy} />
       </Stack>
     </form>
   );

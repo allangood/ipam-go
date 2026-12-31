@@ -1,0 +1,36 @@
+body { background: var(--app-bg); }
+
+.surface { background: var(--app-surface); border: 1px solid var(--app-border); border-radius: var(--mantine-radius-md); }
+.mono { font-family: var(--mantine-font-family-monospace); font-size: 0.92em; }
+.wrap { overflow-wrap: anywhere; min-width: 0; }
+
+/* Addresses and badges stay on one line in tables; names next to them wrap instead. */
+td .mono, .mantine-Table-th { white-space: nowrap; }
+.mantine-Badge-root { flex-shrink: 0; min-width: max-content; }
+
+td .nowrap { white-space: nowrap; }
+
+/* A sheet at the bottom of the screen that is as high as its content. */
+.sheet { height: auto; max-height: 85dvh; border-radius: var(--mantine-radius-lg) var(--mantine-radius-lg) 0 0; }
+
+.openable { cursor: pointer; }
+.openable:focus-visible { outline: 2px solid var(--mantine-primary-color-filled); outline-offset: -2px; }
+
+.bottom-nav { display: flex; height: 64px; }
+.bottom-nav a {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 12px; text-decoration: none; color: var(--mantine-color-dimmed);
+}
+.bottom-nav a.active { color: var(--mantine-primary-color-light-color); font-weight: 600; }
+.bottom-nav a.active svg { background: var(--mantine-primary-color-light); border-radius: 12px; padding: 2px 14px; box-sizing: content-box; }
+
+@media (max-width: 47.99em) {
+  .mantine-Input-input { font-size: 16px; min-height: 44px; }
+  .mantine-Button-root, .mantine-ActionIcon-root, .mantine-CloseButton-root, .mantine-Tabs-tab, .mantine-Chip-label { min-height: 44px; }
+  .mantine-ActionIcon-root, .mantine-CloseButton-root { min-width: 44px; }
+  /* A bigger area to tap around the small switch. */
+  .mantine-Switch-track::before { content: ""; position: absolute; inset: -11px -4px; }
+}
+
+.bottom-nav.side { flex-direction: column; height: auto; padding-top: 8px; }
+.bottom-nav.side a { flex: none; height: 64px; }
