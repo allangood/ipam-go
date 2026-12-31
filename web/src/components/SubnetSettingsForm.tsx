@@ -12,6 +12,8 @@ interface Props {
   onDone: () => void;
   onCancel: () => void;
   onReload: () => void;
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
   ask?: Ask;
 }
 
@@ -51,12 +53,13 @@ function OptionField({ label, customLabel, hint, loaded, state, disabled, onChan
   );
 }
 
-export function SubnetSettingsForm({ settings, onDone, onCancel, onReload, ask }: Props) {
+export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReload, busy, onBusy, ask }: Props) {
   const qc = useQueryClient();
+  // Keep what the form was opened with: a background refetch must not bring in a newer fingerprint.
+  const [settings] = useState(loaded);
   const [form, setForm] = useState(() => toForm(settings));
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [busy, setBusy] = useState(false);
   const readOnly = !settings.editable;
   const { min, max, default: serverDefault } = settings.leaseTime;
 
@@ -77,7 +80,7 @@ export function SubnetSettingsForm({ settings, onDone, onCancel, onReload, ask }
     setError(problem);
     setConflict(false);
     if (problem) return;
-    setBusy(true);
+    onBusy(true);
     try {
       const saved = await withConfirm(
         (confirm) => api<SubnetSettings>("PUT", `/kea/subnets/${settings.id}/settings`, toInput(form, settings, confirm)),
@@ -91,7 +94,7 @@ export function SubnetSettingsForm({ settings, onDone, onCancel, onReload, ask }
       setError(describeError(err));
       setConflict(err instanceof ApiError && err.status === 409);
     } finally {
-      setBusy(false);
+      onBusy(false);
     }
   }
 
@@ -156,7 +159,7 @@ export function SubnetSettingsForm({ settings, onDone, onCancel, onReload, ask }
           </Alert>
         )}
         <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>{readOnly ? "Close" : "Cancel"}</Button>
+          <Button variant="default" onClick={onCancel} disabled={busy}>{readOnly ? "Close" : "Cancel"}</Button>
           {!readOnly && <Button type="submit" loading={busy}>Save</Button>}
         </Group>
       </Stack>

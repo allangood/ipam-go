@@ -34,6 +34,9 @@ func (d *subnetDoc) gatewayProblems() ([]string, error) {
 	if !o.Custom {
 		values = o.Inherited
 	}
+	if len(values) == 0 {
+		return []string{"This subnet has no gateway. Devices may lose access to other networks."}, nil
+	}
 	var out []string
 	for _, v := range values {
 		ip, err := netip.ParseAddr(v)
@@ -175,11 +178,11 @@ func (s *Service) UpdateSubnetSettings(ctx context.Context, id int64, in SubnetS
 	if err != nil {
 		return SubnetSettings{}, err
 	}
-	oldRaw, err := json.Marshal(old.subnet)
+	oldRaw, err := keaJSON(old.subnet)
 	if err != nil {
 		return SubnetSettings{}, err
 	}
-	newRaw, err := json.Marshal(new.subnet)
+	newRaw, err := keaJSON(new.subnet)
 	if err != nil {
 		return SubnetSettings{}, err
 	}

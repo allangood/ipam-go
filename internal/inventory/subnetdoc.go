@@ -86,6 +86,24 @@ func decodeJSON(b []byte, v any) error {
 	return d.Decode(v)
 }
 
+// keaJSON encodes v for Kea. Kea sends and reads each non-ASCII byte as \u00XX, so "é" arrives as
+// two characters. Writing them back as escapes keeps the original bytes; as UTF-8 they would double.
+func keaJSON(v any) (json.RawMessage, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	for _, r := range string(raw) {
+		if r >= 0x80 && r <= 0xff {
+			fmt.Fprintf(&b, `\u%04x`, r)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.Bytes(), nil
+}
+
 func objList(v any) []jsonObj {
 	items, _ := v.([]any)
 	out := make([]jsonObj, 0, len(items))

@@ -147,10 +147,11 @@ existing `kea.backup`, `kea.config-write` and `kea.rollback` entries still apply
   up to 10 devices with IP, MAC and hostname, then "and N more". Leases on
   reserved addresses are left out, because reservations work outside pools.
 - Removing the last pool: devices without a reservation get no address.
+- Leaving the subnet without a gateway.
 - A gateway outside the subnet.
 - A gateway inside a pool.
 
-The last three appear only when this request causes them.
+The gateway warnings appear only when this request causes them.
 
 ## Code changes
 

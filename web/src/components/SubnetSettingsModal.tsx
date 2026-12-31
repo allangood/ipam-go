@@ -17,16 +17,18 @@ export function SubnetSettingsModal({ keaSubnetId, onClose, ask }: Props) {
   const q = useSubnetSettings(keaSubnetId);
   const [version, setVersion] = useState(0); // a new key gives the form fresh state after a reload
 
+  const [busy, setBusy] = useState(false); // closing while saving would hide a failure
+
   async function reload() {
     const r = await q.refetch();
     if (r.isSuccess) setVersion((v) => v + 1);
   }
 
   return (
-    <Modal opened onClose={onClose} title="DHCP settings" size="lg" fullScreen={phone}>
+    <Modal opened onClose={() => !busy && onClose()} closeButtonProps={{ disabled: busy }} title="DHCP settings" size="lg" fullScreen={phone}>
       {q.isPending && <Loader />}
       {q.isError && <Alert color="red">{describeError(q.error)}</Alert>}
-      {q.data && <SubnetSettingsForm key={version} settings={q.data} onDone={onClose} onCancel={onClose} onReload={() => void reload()} ask={ask} />}
+      {q.data && <SubnetSettingsForm key={version} settings={q.data} onDone={onClose} onCancel={onClose} onReload={() => void reload()} busy={busy} onBusy={setBusy} ask={ask} />}
     </Modal>
   );
 }

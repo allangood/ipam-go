@@ -211,6 +211,7 @@ func TestUpdateSubnetSettingsOtherWarnings(t *testing.T) {
 		want string
 	}{
 		"last pool":       {func(in *SubnetSettingsInput) { in.Pools = nil }, "last pool"},
+		"no gateway":      {func(in *SubnetSettingsInput) { in.Gateway = OptionInput{} }, "no gateway"},
 		"gateway outside": {func(in *SubnetSettingsInput) { in.Gateway.Value = []string{"10.0.0.1"} }, "outside"},
 		"gateway in pool": {func(in *SubnetSettingsInput) { in.Gateway.Value = []string{"192.168.1.150"} }, "inside a pool"},
 	} {
@@ -266,5 +267,22 @@ func TestUpdateSubnetSettingsFailures(t *testing.T) {
 	e.kea.hook["ConfigWrite"] = func() { e.kea.fail["ConfigGet"] = errors.New("down") }
 	if s, err := save(t, e, shrink); err != nil || s.Pools[0].End != "192.168.1.150" {
 		t.Fatalf("%v %+v", err, s)
+	}
+}
+
+// Kea writes each non-ASCII byte as \u00XX. Sending anything else back garbles the text.
+func TestUpdateSubnetSettingsKeepsNonASCIIText(t *testing.T) {
+	e := settingsEnv(t)
+	e.kea.config = strings.Replace(settingsConfig, `"note":"keep"`, `"note":"Caf\u00c3\u00a9"`, 1)
+	e.kea.fail["ConfigWrite"] = &kea.Error{Command: "config-write", Result: 1, Text: "permission denied"}
+	_, err := save(t, e, shrink)
+	wantErr[*StepError](t, err)
+	if len(e.kea.sentSubnets) != 2 {
+		t.Fatalf("want the change and its undo, got %q", e.kea.sentSubnets)
+	}
+	for _, sent := range e.kea.sentSubnets {
+		if !strings.Contains(sent, `"note":"Caf\u00c3\u00a9"`) {
+			t.Errorf("sent %s", sent)
+		}
 	}
 }

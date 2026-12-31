@@ -34,6 +34,7 @@ type fakeKea struct {
 	noUpdate     bool
 	calls        []string
 	config       string
+	sentSubnets  []string          // raw subnet4-update bodies
 	hook         map[string]func() // runs inside the named call, before it acts (lock held)
 }
 
@@ -215,6 +216,7 @@ func (f *fakeKea) SubnetUpdate(ctx context.Context, subnet json.RawMessage) erro
 	if err := live(ctx); err != nil {
 		return err
 	}
+	f.sentSubnets = append(f.sentSubnets, string(subnet))
 	if err := f.record("SubnetUpdate"); err != nil {
 		return err
 	}

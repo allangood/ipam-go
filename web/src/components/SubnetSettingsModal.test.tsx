@@ -1,5 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { SubnetSettings } from "../api/types";
 import { renderWithProviders } from "../test/render";
 import { SubnetSettingsModal } from "./SubnetSettingsModal";
@@ -117,4 +118,48 @@ test("a conflict keeps the input and the old fingerprint until the user reloads"
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(puts(calls)[2].body.expectedFingerprint).toBe("fp2");
+});
+
+test("a background refetch does not replace the fingerprint the form was opened with", async () => {
+  const calls = mockFetch([
+    { status: 200, body: settings },
+    { status: 200, body: { ...settings, fingerprint: "fp2", gateway: { ...settings.gateway, value: ["192.168.1.2"] } } },
+    { status: 409, body: { error: "the subnet was changed" } },
+  ]);
+  let qc!: QueryClient;
+  function Grab() {
+    qc = useQueryClient();
+    return null;
+  }
+  renderWithProviders(<><Grab /><SubnetSettingsModal keaSubnetId={1} onClose={() => {}} /></>);
+  await screen.findByLabelText("Gateway");
+  await act(() => qc.invalidateQueries()); // what every other change in the app does
+  expect(calls).toHaveLength(2);
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(puts(calls)).toHaveLength(1));
+  expect(puts(calls)[0].body.expectedFingerprint).toBe("fp1");
+});
+
+test("the form cannot be closed while saving, so a failure is always shown", async () => {
+  let fail!: () => void;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_url: string, init: RequestInit) =>
+      init.method === "PUT"
+        ? new Promise<Response>((resolve) => {
+            fail = () => resolve(new Response(JSON.stringify({ error: "save Kea config failed" }), { status: 502 }));
+          })
+        : Promise.resolve(new Response(JSON.stringify(settings), { status: 200 })),
+    ),
+  );
+  const onClose = vi.fn();
+  renderWithProviders(<SubnetSettingsModal keaSubnetId={1} onClose={onClose} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Save" }));
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  expect(onClose).not.toHaveBeenCalled();
+  fail();
+  expect(await screen.findByText("save Kea config failed")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onClose).toHaveBeenCalled();
 });
