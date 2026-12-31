@@ -120,7 +120,7 @@ export function DnsPage({ domain }: { domain: string }) {
           />
           {shown.length === 0 ? <EmptyState message="No DNS names match." /> : (
             <DataList
-              label="DNS names" rows={shown} rowKey={keyOf} rowName={(rw) => rw.domain} columns={columns} sort={sort} onSort={toggle}
+              label="DNS names" rows={shown} rowKey={keyOf} rowName={(rw) => rw.domain} columns={columns} sort={sort} onSort={toggle} onOpen={setForm}
               actions={(rw) => [
                 {
                   label: "Sync client", icon: SyncIcon, blocked: clientSyncBlocker(rw), loading: syncing === keyOf(rw),

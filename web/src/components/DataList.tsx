@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Badge, Box, Group, Stack, Table, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useScreen } from "../lib/screen";
 import type { Sort } from "../lib/table";
@@ -33,6 +33,12 @@ interface Props<T, K extends string> {
 
 const isEmpty = (n: ReactNode) => n === null || n === undefined || n === "" || n === false;
 
+/** False for a click on a button or switch of the row, or in a menu it opened, and after selecting text to copy it. */
+function isRowClick(e: MouseEvent) {
+  const target = e.target as Element;
+  return e.currentTarget.contains(target) && !target.closest("button, a, input, label") && window.getSelection()?.type !== "Range";
+}
+
 export function DataList<T, K extends string>(props: Props<T, K>) {
   return useScreen() === "phone" ? <Cards {...props} /> : <DataTable {...props} />;
 }
@@ -50,7 +56,7 @@ function DataTable<T, K extends string>(props: Props<T, K>) {
   const open = (row: T) => onOpen && {
     className: "openable",
     tabIndex: 0,
-    onClick: () => onOpen(row),
+    onClick: (e: MouseEvent) => isRowClick(e) && onOpen(row),
     onKeyDown: (e: KeyboardEvent) => {
       if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();
@@ -92,6 +98,11 @@ function Cards<T, K extends string>(props: Props<T, K>) {
   const { label, rows, rowKey, rowName, columns, readOnly, onOpen, group } = props;
   const title = columns.find((c) => c.priority === "title");
   const rest = columns.filter((c) => c !== title);
+  const openCard = (row: T) => onOpen && ((e: MouseEvent) => {
+    if (!isRowClick(e)) return;
+    e.currentTarget.querySelector<HTMLElement>("[data-open]")?.focus({ preventScroll: true }); // focus returns here later
+    onOpen(row);
+  });
   return (
     <Stack component="ul" gap="xs" p={0} m={0} aria-label={label} style={{ listStyle: "none" }} data-list>
       {rows.map((row) => {
@@ -100,7 +111,12 @@ function Cards<T, K extends string>(props: Props<T, K>) {
         const reason = readOnly?.(row);
         const body = (
           <Stack gap={6} flex={1} className="wrap">
-            <Text component="div" fw={600} className="wrap">{title?.render(row)}</Text>
+            {onOpen ? (
+              // The button is for the keyboard and screen readers. A tap anywhere on the card does the same.
+              <UnstyledButton data-open mih={44} my={-10} fw={600} className="wrap" aria-label={`Open ${rowName(row)}`} onClick={() => onOpen(row)}>{title?.render(row)}</UnstyledButton>
+            ) : (
+              <Text component="div" fw={600} className="wrap">{title?.render(row)}</Text>
+            )}
             {rest.map((c) => {
               const value = c.render(row);
               return isEmpty(value) ? null : (
@@ -114,11 +130,10 @@ function Cards<T, K extends string>(props: Props<T, K>) {
           </Stack>
         );
         return (
-          <li key={rowKey(row)} className="surface">
-            {onOpen
-              ? <UnstyledButton w="100%" p="sm" className="openable" aria-label={`Open ${rowName(row)}`} onClick={() => onOpen(row)}>{body}</UnstyledButton>
-              : <Group p="sm" gap="xs" wrap="nowrap" align="flex-start">{body}<Actions {...props} row={row} /></Group>}
-          </li>
+          <Group key={rowKey(row)} component="li" className={onOpen ? "surface openable" : "surface"} p="sm" gap="xs" wrap="nowrap" align="flex-start" onClick={openCard(row)}>
+            {body}
+            <Actions {...props} row={row} />
+          </Group>
         );
       })}
     </Stack>

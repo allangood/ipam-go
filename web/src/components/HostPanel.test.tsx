@@ -111,3 +111,12 @@ test("a reservation can't be deleted while its DNS name is unknown", async () =>
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Delete reservation" })).toBeEnabled());
 });
+
+test("a reservation without a MAC address can't be deleted here, even when a lease gives one", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(url === "/api/reservations"
+    ? { reservations: [{ subnetId: 1, hwAddress: "", identifierType: "client-id", identifier: "01AA", readOnly: true, ipAddress: "192.168.1.9", dnsName: "", dnsLinkBroken: false }] }
+    : []), { status: 200 })));
+  renderWithProviders(<HostPanel entry={reserved} subnet={subnet} domain="lan" onClose={() => {}} />);
+  expect(await screen.findByText(/Identified by client-id, not a MAC address/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete reservation" })).not.toBeInTheDocument();
+});

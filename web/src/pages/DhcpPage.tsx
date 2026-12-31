@@ -6,6 +6,7 @@ import { DataList, type Column } from "../components/DataList";
 import { DnsNameForm, type DnsTarget } from "../components/DnsNameForm";
 import { FilterBar, shownOf } from "../components/FilterBar";
 import { FormModal } from "../components/FormModal";
+import { AddressPanel } from "../components/HostPanel";
 import { AddIcon, AddLinkIcon, BookmarkAddIcon, DeleteIcon, DnsIcon, EditIcon, RestoreIcon } from "../components/icons";
 import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
 import { ReservationForm } from "../components/ReservationForm";
@@ -14,7 +15,7 @@ import { useSort } from "../components/TableTools";
 import { useDeleteReservation } from "../lib/deleteReservation";
 import { suggestDnsName } from "../lib/dns";
 import {
-  filterLeases, filterReservations, leaseSort, reservationSort, subnetIds,
+  filterLeases, filterReservations, leaseSort, readOnlyReason, reservationSort, subnetIds,
   type LeaseFilter, type LeaseKey, type ReservationFilter, type ReservationKey,
 } from "../lib/filters";
 import { formatTime } from "../lib/format";
@@ -30,8 +31,12 @@ function SubnetSelect({ ids, value, onChange }: { ids: number[]; value: number |
   );
 }
 
+/** The address whose card is open. Leases and reservations both have these. */
+type Address = Pick<Lease, "ipAddress" | "subnetId">;
+
 export function DhcpPage({ domain }: { domain: string }) {
   const [tab, setTab] = useState<string | null>("leases");
+  const [address, setAddress] = useState<Address | null>(null);
   return (
     <Stack>
       <PageHeader title="DHCP">
@@ -42,9 +47,10 @@ export function DhcpPage({ domain }: { domain: string }) {
           <Tabs.Tab value="leases">Leases</Tabs.Tab>
           <Tabs.Tab value="reservations">Reservations</Tabs.Tab>
         </Tabs.List>
-        <Tabs.Panel value="leases" pt="md"><LeasesTab domain={domain} /></Tabs.Panel>
-        <Tabs.Panel value="reservations" pt="md"><ReservationsTab domain={domain} /></Tabs.Panel>
+        <Tabs.Panel value="leases" pt="md"><LeasesTab domain={domain} onOpen={setAddress} /></Tabs.Panel>
+        <Tabs.Panel value="reservations" pt="md"><ReservationsTab domain={domain} onOpen={setAddress} /></Tabs.Panel>
       </Tabs>
+      {address && <AddressPanel ip={address.ipAddress} keaSubnetId={address.subnetId} domain={domain} onClose={() => setAddress(null)} />}
     </Stack>
   );
 }
@@ -76,7 +82,9 @@ const leaseColumns: Column<Lease>[] = [
   { key: "reserved", label: "Reserved", priority: "always", sortable: false, render: (l) => l.reserved && <Badge color="violet">Reserved</Badge> },
 ];
 
-function LeasesTab({ domain }: { domain: string }) {
+interface TabProps { domain: string; onOpen: (a: Address) => void }
+
+function LeasesTab({ domain, onOpen }: TabProps) {
   const leases = useLeases();
   const keaSubnets = useKeaSubnets();
   const [convert, setConvert] = useState<Lease | null>(null);
@@ -109,7 +117,7 @@ function LeasesTab({ domain }: { domain: string }) {
       />
       {shown.length === 0 ? <EmptyState message="No leases match." /> : (
         <DataList
-          label="Leases" rows={shown} rowKey={(l) => `${l.subnetId}-${l.ipAddress}`} rowName={(l) => l.ipAddress} columns={leaseColumns} sort={sort} onSort={toggle}
+          label="Leases" rows={shown} rowKey={(l) => `${l.subnetId}-${l.ipAddress}`} rowName={(l) => l.ipAddress} columns={leaseColumns} sort={sort} onSort={toggle} onOpen={onOpen}
           actions={(l) => (l.reserved ? [] : [{ label: "Convert to reserved", icon: BookmarkAddIcon, onClick: () => setConvert(l) }])}
         />
       )}
@@ -137,7 +145,7 @@ const reservationColumns: Column<Reservation>[] = [
   { key: "subnet", label: "Subnet", priority: "wide", render: (r) => r.subnetId },
 ];
 
-function ReservationsTab({ domain }: { domain: string }) {
+function ReservationsTab({ domain, onOpen }: TabProps) {
   const list = useReservations();
   const keaSubnets = useKeaSubnets();
   const remove = useDeleteReservation();
@@ -188,7 +196,7 @@ function ReservationsTab({ domain }: { domain: string }) {
             <DataList
               label="Reservations" rows={shown} rowKey={(r) => `${r.subnetId}-${r.identifierType}-${r.identifier}-${r.ipAddress}`} rowName={(r) => r.ipAddress}
               columns={reservationColumns} sort={sort} onSort={toggle}
-              readOnly={(r) => (r.readOnly ? `Identified by ${r.identifierType}, not a MAC address. Change it in Kea directly.` : null)}
+              readOnly={readOnlyReason} onOpen={onOpen}
               actions={(r) => [
                 dnsAction(r),
                 { label: "Edit", icon: EditIcon, onClick: () => setEditing(r) },

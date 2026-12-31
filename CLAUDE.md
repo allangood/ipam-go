@@ -88,6 +88,7 @@ Keep unknown reservation fields (option-data and so on): edit a copy of the rese
 - Pure logic goes in `lib/*.ts` with unit tests. Component tests use `renderWithProviders` from `test/render.tsx`.
 - Pages are built from shared parts: `PageHeader`, `FilterBar`, `DataList` (table, or cards on a phone), `FormModal` and the list states in `PageParts.tsx`. Pages describe columns and actions; they don't lay out tables themselves.
 - `useScreen()` (`lib/screen.ts`) gives `phone`, `medium` or `wide`. Tests use `setScreen(...)`.
+- Every list row opens what it shows (`onOpen` of `DataList`): an address opens its card (`HostPanel`, or `AddressPanel` outside the IP Map), a name or subnet its form. Row actions are shortcuts.
 - Every add or edit is a form in a `FormModal`, mounted only while open. Forms use `useFormBusy()` and `FormActions`.
 - Never use `window.confirm` or `window.prompt`. Ask with `confirmAction(...)` (`lib/confirm.ts`), which resolves to null when the user cancels.
 - The verb is "Delete", it is red and always the last action. Row actions are `RowActionItem`s; set `blocked` to say why one is unavailable.

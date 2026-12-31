@@ -68,6 +68,11 @@ async function run(browser, session, size, scheme) {
 
   await open("dhcp");
   await check(page, id("leases"));
+  await page.getByText("10.89.0.150", { exact: true }).click();
+  await page.getByRole("button", { name: "Save label and note" }).waitFor();
+  await check(page, id("lease-card"));
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   await page.getByRole("tab", { name: "Reservations" }).click();
   await check(page, id("reservations"));
   await page.getByRole("button", { name: "Add reservation" }).click();
@@ -94,12 +99,7 @@ async function run(browser, session, size, scheme) {
   await page.getByRole("button", { name: "Add subnet" }).click();
   await check(page, id("subnet-form"));
   await open("subnets");
-  if (phone) {
-    await page.getByRole("button", { name: /^Actions for/ }).first().click();
-    await page.getByRole("menuitem", { name: "Edit" }).click();
-  } else {
-    await page.getByRole("button", { name: "Edit", exact: true }).first().click();
-  }
+  await page.getByText("10.89.0.0/24", { exact: true }).click();
   await page.getByLabel("Pool 1 start").waitFor();
   await check(page, id("subnet-edit"));
   await page.getByRole("button", { name: "Save" }).scrollIntoViewIfNeeded();

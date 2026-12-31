@@ -88,7 +88,7 @@ export function SubnetsPage() {
           />
           {shown.length === 0 ? <EmptyState message="No subnets match." /> : (
             <DataList
-              label="Subnets" rows={shown} rowKey={(s) => String(s.id)} rowName={(s) => s.cidr} columns={columns} sort={sort} onSort={toggle}
+              label="Subnets" rows={shown} rowKey={(s) => String(s.id)} rowName={(s) => s.cidr} columns={columns} sort={sort} onSort={toggle} onOpen={setForm}
               actions={(s) => [
                 { label: "Edit", icon: EditIcon, onClick: () => setForm(s) },
                 { label: "Delete", icon: DeleteIcon, danger: true, onClick: () => void remove(s) },
