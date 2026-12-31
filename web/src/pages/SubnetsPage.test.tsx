@@ -10,7 +10,7 @@ function stub(subnets: unknown[], kea: Response | unknown[] = []) {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     if (init.method !== "GET") calls.push({ url, method: init.method!, body: JSON.parse(init.body as string) });
-    if (url === "/api/kea/subnets") return kea instanceof Response ? kea.clone() : new Response(JSON.stringify(kea), { status: 200 });
+    if (url.startsWith("/api/kea/subnets")) return kea instanceof Response ? kea.clone() : new Response(JSON.stringify(kea), { status: 200 });
     return new Response(JSON.stringify(init.method === "GET" ? subnets : {}), { status: 200 });
   }));
   return calls;

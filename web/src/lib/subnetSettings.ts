@@ -73,6 +73,10 @@ export function toInput(f: SettingsForm, s: SubnetSettings, confirm: boolean): S
   };
 }
 
+/** Whether saving the form would change anything in Kea. */
+export const isChanged = (f: SettingsForm, s: SubnetSettings) =>
+  JSON.stringify(toInput(f, s, false)) !== JSON.stringify(toInput(toForm(s), s, false));
+
 // Catches incomplete input. The server checks everything else.
 export function checkForm(f: SettingsForm): string | null {
   if (f.pools.some((p) => !p.start.trim() || !p.end.trim())) return "Every pool needs a start and an end address.";

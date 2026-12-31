@@ -25,3 +25,6 @@ const wide = window.matchMedia;
 afterEach(() => {
   window.matchMedia = wide;
 });
+
+// jsdom has no layout; Mantine calls this when a list option is highlighted.
+Element.prototype.scrollIntoView ??= () => {};

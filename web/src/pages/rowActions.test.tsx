@@ -57,9 +57,9 @@ test("reservation rows offer the DNS action that fits their link", async () => {
   expect(await iconActions("10.0.1.12")).toEqual(["Recreate DNS name", "Edit", "Delete"]);
 });
 
-test("only subnets linked to Kea offer DHCP settings", async () => {
+test("every subnet has one Edit action", async () => {
   renderWithProviders(<SubnetsPage />);
-  expect(await iconActions("10.0.1.0/24")).toEqual(["DHCP settings", "Edit", "Delete"]);
+  expect(await iconActions("10.0.1.0/24")).toEqual(["Edit", "Delete"]);
   expect(await iconActions("10.0.2.0/24")).toEqual(["Edit", "Delete"]);
 });
 

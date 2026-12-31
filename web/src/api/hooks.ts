@@ -25,9 +25,10 @@ export const useSubnets = () => useQuery({ queryKey: qk.subnets, queryFn: () => 
 export const useKeaSubnets = () =>
   useQuery({ queryKey: qk.keaSubnets, queryFn: () => api<KeaSubnet[]>("GET", "/kea/subnets") });
 // Loaded once per opened form: a background refetch must not replace what the user is editing.
-export const useSubnetSettings = (id: number) =>
+export const useSubnetSettings = (id: number | null) =>
   useQuery({
-    queryKey: qk.subnetSettings(id),
+    queryKey: qk.subnetSettings(id ?? 0),
+    enabled: id !== null,
     queryFn: () => api<SubnetSettings>("GET", `/kea/subnets/${id}/settings`),
     staleTime: Infinity,
     gcTime: 0,
