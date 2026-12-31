@@ -7,6 +7,13 @@ export interface AppStatus { kea: ComponentStatus; adguard: ComponentStatus; sca
 export interface Subnet { id: number; cidr: string; name: string; keaSubnetId: number | null; scanEnabled: boolean; createdAt: string }
 export interface KeaPool { start: string; end: string }
 export interface KeaSubnet { id: number; cidr: string; pools: KeaPool[] }
+export interface PoolSetting { key: string; start: string; end: string }
+export interface OptionSetting { custom: boolean; value: string[]; inherited: string[]; locked: boolean }
+export interface SubnetSettings {
+  id: number; cidr: string; fingerprint: string; editable: boolean; hookPath: string; pools: PoolSetting[];
+  gateway: OptionSetting; dnsServers: OptionSetting; domainName: OptionSetting;
+  leaseTime: { value: number; min: number; max: number; default: number };
+}
 export interface ScanRun { id: number; subnetId: number; startedAt: string; finishedAt: string | null; aliveCount: number; trigger: string; error: string }
 
 export interface IPEntry {
