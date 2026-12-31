@@ -57,3 +57,25 @@ test("search and sort narrow and order the list", async () => {
   const domains = screen.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent);
   expect(domains).toEqual(["proxy.lan", "nas.lan"]);
 });
+
+test("a missing linked name is recreated from a form", async () => {
+  const link = { id: 4, keaSubnetId: 1, hwAddress: "aa:bb:cc:00:00:01", ip: "192.168.1.60", dnsName: "tv.lan", createdAt: "" };
+  const calls = mockFetch((c) => (c.method === "GET" ? { ...list, brokenLinks: [link] } : {}));
+  renderWithProviders(<DnsPage domain="lan" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Recreate DNS name" }));
+  expect(await screen.findByLabelText(/^Name/)).toHaveValue("tv.lan");
+  await userEvent.click(screen.getByRole("button", { name: "Recreate" }));
+  await waitFor(() => expect(calls.find((c) => c.method === "POST")).toEqual({
+    url: "/api/reservations/1/aa%3Abb%3Acc%3A00%3A00%3A01/dns", method: "POST", body: { dnsName: "tv.lan" },
+  }));
+});
+
+test("deleting a linked name says which reservation uses it, and Cancel keeps it", async () => {
+  const link = { id: 4, keaSubnetId: 1, hwAddress: "aa:bb:cc:00:00:01", ip: "192.168.1.50", dnsName: "nas.lan", createdAt: "" };
+  const calls = mockFetch(() => ({ rewrites: [{ domain: "nas.lan", answer: "192.168.1.50", link }], brokenLinks: [] }));
+  renderWithProviders(<DnsPage domain="lan" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  expect(await screen.findByText(/belongs to the reservation for aa:bb:cc:00:00:01/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(calls.every((c) => c.method === "GET")).toBe(true);
+});

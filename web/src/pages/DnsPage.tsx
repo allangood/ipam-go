@@ -1,26 +1,46 @@
 import { useState } from "react";
-import { Alert, Badge, Button, Code, Group, Loader, Modal, Select, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Alert, Badge, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, describeError } from "../api/client";
+import { api } from "../api/client";
 import { useDNS } from "../api/hooks";
 import type { ClientSyncResult, DNSLink, RewriteView } from "../api/types";
-import { DeleteIcon, EditIcon, SyncIcon } from "../components/icons";
+import { DataList, type Column } from "../components/DataList";
+import { DnsNameForm, type DnsTarget } from "../components/DnsNameForm";
+import { FilterBar, shownOf } from "../components/FilterBar";
+import { FormModal } from "../components/FormModal";
+import { AddIcon, DeleteIcon, EditIcon, RestoreIcon, SyncIcon, UnlinkIcon } from "../components/icons";
+import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
 import { RewriteForm } from "../components/RewriteForm";
-import { ActionsTh, RowAction, RowActions } from "../components/RowAction";
-import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
+import { useSort } from "../components/TableTools";
+import { confirmAction } from "../lib/confirm";
 import { clientSyncBlocker } from "../lib/dns";
 import { filterRewrites, rewriteSort, type RewriteFilter, type RewriteKey } from "../lib/filters";
 import { notifyError, notifyOk } from "../lib/notify";
 import { sortRows } from "../lib/table";
 
+const keyOf = (rw: RewriteView) => `${rw.domain}|${rw.answer}`;
+
+const columns: Column<RewriteView>[] = [
+  {
+    key: "domain", label: "Domain", priority: "title",
+    render: (rw) => <Group gap="xs"><span className="wrap">{rw.domain}</span>{rw.enabled === false && <Badge color="gray">Disabled in AdGuard</Badge>}</Group>,
+  },
+  { key: "answer", label: "Answer", priority: "always", render: (rw) => <span className="mono">{rw.answer}</span> },
+  {
+    key: "link", label: "Linked to", priority: "always",
+    render: (rw) => rw.link && <>Reservation <span className="mono">{rw.link.hwAddress}</span> (subnet {rw.link.keaSubnetId})</>,
+  },
+];
+
 export function DnsPage({ domain }: { domain: string }) {
   const qc = useQueryClient();
   const dns = useDNS();
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<RewriteView | null>(null);
+  const [form, setForm] = useState<RewriteView | "new" | null>(null);
+  const [recreating, setRecreating] = useState<DnsTarget | null>(null);
+  const [syncing, setSyncing] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<RewriteFilter>("all");
-  const { sort, toggle } = useSort<RewriteKey>({ key: "domain", dir: "asc" });
+  const { sort, setSort, toggle } = useSort<RewriteKey>({ key: "domain", dir: "asc" });
 
   async function run(action: () => Promise<unknown>, done: string, failed: string) {
     try {
@@ -31,22 +51,16 @@ export function DnsPage({ domain }: { domain: string }) {
       notifyError(e, failed);
     }
   }
-
-  function remove(rw: RewriteView) {
-    const msg = rw.link
-      ? `${rw.domain} belongs to the reservation for ${rw.link.hwAddress}. Delete it anyway?`
-      : `Delete ${rw.domain} → ${rw.answer}?`;
-    if (!window.confirm(msg)) return;
-    void run(() => api("DELETE", "/dns", { domain: rw.domain, answer: rw.answer }), "DNS name deleted", "Delete failed");
+  async function remove(rw: RewriteView) {
+    const ok = await confirmAction({
+      title: `Delete ${rw.domain}?`,
+      message: rw.link ? `It belongs to the reservation for ${rw.link.hwAddress}. The reservation is kept.` : `It points to ${rw.answer}.`,
+      action: "Delete DNS name", danger: true,
+    });
+    if (ok) await run(() => api("DELETE", "/dns", { domain: rw.domain, answer: rw.answer }), "DNS name deleted", "Delete failed");
   }
-
-  const recreate = (l: DNSLink) =>
-    run(
-      () => api("POST", `/reservations/${l.keaSubnetId}/${encodeURIComponent(l.hwAddress)}/dns`, { dnsName: l.dnsName }),
-      `${l.dnsName} recreated`,
-      "Recreating failed",
-    );
   async function syncClient(rw: RewriteView) {
+    setSyncing(keyOf(rw));
     try {
       const r = await api<ClientSyncResult>("POST", "/dns/client", { domain: rw.domain, answer: rw.answer });
       notifyOk(
@@ -56,125 +70,79 @@ export function DnsPage({ domain }: { domain: string }) {
       );
     } catch (e) {
       notifyError(e, "Syncing the AdGuard client failed");
+    } finally {
+      setSyncing(null);
     }
   }
-
+  const recreate = (l: DNSLink) => setRecreating({ subnetId: l.keaSubnetId, hwAddress: l.hwAddress, ipAddress: l.ip, name: l.dnsName, recreate: true });
   const forget = (l: DNSLink) => run(() => api("DELETE", `/dns/links/${l.id}`), "Link forgotten", "Forgetting failed");
 
-  if (dns.isPending) return <Loader />;
-  if (dns.isError) return <Alert color="red">{describeError(dns.error)}</Alert>;
-  const all = dns.data.rewrites;
+  const add = <Button leftSection={<AddIcon />} onClick={() => setForm("new")}>Add DNS name</Button>;
+  const all = dns.data?.rewrites ?? [];
+  const broken = dns.data?.brokenLinks ?? [];
   const shown = sortRows(filterRewrites(all, search, kind), sort, rewriteSort);
   return (
     <Stack>
-      <Group justify="space-between">
-        <Title order={3}>DNS names (AdGuard rewrites)</Title>
-        <Button onClick={() => setAdding(true)}>Add DNS name</Button>
-      </Group>
-      {dns.data.brokenLinks.length > 0 && (
+      <PageHeader title="DNS">{dns.isSuccess && add}</PageHeader>
+      {broken.length > 0 && (
         <Alert color="orange" title="Linked names missing in AdGuard">
-          <Stack gap="xs">
-            {dns.data.brokenLinks.map((l) => (
-              <Group key={l.id} justify="space-between">
-                <Text size="sm">
-                  {l.dnsName} → {l.ip} (reservation {l.hwAddress}, subnet {l.keaSubnetId})
-                </Text>
+          <Stack gap="sm">
+            {broken.map((l) => (
+              <Group key={l.id} justify="space-between" gap="xs">
+                <Text size="sm" className="wrap">{l.dnsName} → {l.ip} (reservation {l.hwAddress}, subnet {l.keaSubnetId})</Text>
                 <Group gap="xs">
-                  <Button size="xs" onClick={() => recreate(l)}>Recreate</Button>
-                  <Button size="xs" variant="default" onClick={() => forget(l)}>Forget</Button>
+                  <Button size="xs" variant="default" leftSection={<UnlinkIcon />} onClick={() => void forget(l)}>Forget link</Button>
+                  <Button size="xs" leftSection={<RestoreIcon />} onClick={() => recreate(l)}>Recreate DNS name</Button>
                 </Group>
               </Group>
             ))}
           </Stack>
         </Alert>
       )}
-      <Group>
-        <SearchInput placeholder="Search name, answer, MAC…" value={search} onChange={setSearch} />
-        <Select
-          w={{ base: "100%", xs: 200 }}
-          aria-label="DNS name type"
-          data={[
-            { value: "all", label: "All names" },
-            { value: "linked", label: "Linked to a reservation" },
-            { value: "unlinked", label: "Not linked" },
-            { value: "disabled", label: "Disabled in AdGuard" },
-          ]}
-          value={kind}
-          onChange={(v) => setKind((v as RewriteFilter | null) ?? "all")}
-          allowDeselect={false}
-        />
-        <FilterCount shown={shown.length} total={all.length} />
-      </Group>
-      {shown.length === 0 ? (
-        <Text c="dimmed">{all.length === 0 ? "No DNS names yet." : "No DNS names match."}</Text>
+      {dns.isPending ? <ListSkeleton /> : dns.isError ? <LoadError error={dns.error} onRetry={() => void dns.refetch()} /> : all.length === 0 ? (
+        <EmptyState message="No DNS names yet." />
       ) : (
-        <Table.ScrollContainer minWidth={680} type="native">
-          <Table striped highlightOnHover>
-            <Table.Thead>
-              <Table.Tr>
-                <SortTh k="domain" sort={sort} onSort={toggle}>Domain</SortTh>
-                <SortTh k="answer" sort={sort} onSort={toggle}>Answer</SortTh>
-                <SortTh k="link" sort={sort} onSort={toggle}>Linked to</SortTh>
-                <ActionsTh />
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {shown.map((rw) => (
-                <Table.Tr key={`${rw.domain}|${rw.answer}`}>
-                  <Table.Td>
-                    <Group gap="xs">
-                      {rw.domain}
-                      {rw.enabled === false && <Badge color="gray" variant="light">disabled in AdGuard</Badge>}
-                    </Group>
-                  </Table.Td>
-                  <Table.Td><Code>{rw.answer}</Code></Table.Td>
-                  <Table.Td>
-                    {rw.link ? (
-                      <Tooltip label={`Kea subnet ${rw.link.keaSubnetId}`}>
-                        <Badge variant="light">reservation {rw.link.hwAddress}</Badge>
-                      </Tooltip>
-                    ) : (
-                      "—"
-                    )}
-                  </Table.Td>
-                  <Table.Td>
-                    <RowActions>
-                      <SyncClientAction rw={rw} onSync={syncClient} />
-                      <RowAction label="Edit" icon={EditIcon} onClick={() => setEditing(rw)} />
-                      <RowAction label="Delete" icon={DeleteIcon} color="red" onClick={() => remove(rw)} />
-                    </RowActions>
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <>
+          <FilterBar
+            search={search} onSearch={setSearch} placeholder="Search name, answer, MAC…"
+            active={kind === "all" ? 0 : 1} onClear={() => setKind("all")} count={shownOf(shown.length, all.length)}
+            sort={sort} onSort={setSort} sortOptions={columns.map((c) => ({ value: c.key as RewriteKey, label: c.label }))}
+            filters={
+              <Select
+                w={{ base: "100%", sm: 220 }} aria-label="DNS name type" value={kind} allowDeselect={false}
+                onChange={(v) => setKind((v as RewriteFilter | null) ?? "all")}
+                data={[
+                  { value: "all", label: "All names" }, { value: "linked", label: "Linked to a reservation" },
+                  { value: "unlinked", label: "Not linked" }, { value: "disabled", label: "Disabled in AdGuard" },
+                ]}
+              />
+            }
+          />
+          {shown.length === 0 ? <EmptyState message="No DNS names match." /> : (
+            <DataList
+              label="DNS names" rows={shown} rowKey={keyOf} rowName={(rw) => rw.domain} columns={columns} sort={sort} onSort={toggle}
+              actions={(rw) => [
+                {
+                  label: "Sync client", icon: SyncIcon, blocked: clientSyncBlocker(rw), loading: syncing === keyOf(rw),
+                  hint: "Sync client: create or update the AdGuard client with this name and IP", onClick: () => void syncClient(rw),
+                },
+                { label: "Edit", icon: EditIcon, onClick: () => setForm(rw) },
+                { label: "Delete", icon: DeleteIcon, danger: true, onClick: () => void remove(rw) },
+              ]}
+            />
+          )}
+        </>
       )}
-      <Modal opened={adding} onClose={() => setAdding(false)} title="Add DNS name">
-        <RewriteForm domain={domain} onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
-      </Modal>
-      <Modal opened={editing !== null} onClose={() => setEditing(null)} title="Edit DNS name">
-        {editing && <RewriteForm domain={domain} old={editing} onDone={() => setEditing(null)} onCancel={() => setEditing(null)} />}
-      </Modal>
+      {form && (
+        <FormModal title={form === "new" ? "Add DNS name" : "Edit DNS name"} onClose={() => setForm(null)}>
+          <RewriteForm domain={domain} old={form === "new" ? undefined : form} onDone={() => setForm(null)} onCancel={() => setForm(null)} />
+        </FormModal>
+      )}
+      {recreating && (
+        <FormModal title="Recreate DNS name" onClose={() => setRecreating(null)}>
+          <DnsNameForm target={recreating} domain={domain} onDone={() => setRecreating(null)} onCancel={() => setRecreating(null)} />
+        </FormModal>
+      )}
     </Stack>
-  );
-}
-
-function SyncClientAction({ rw, onSync }: { rw: RewriteView; onSync: (rw: RewriteView) => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const blocker = clientSyncBlocker(rw);
-  return (
-    <RowAction
-      label="Sync client"
-      tooltip={blocker ?? "Sync client: create or update the AdGuard client with this name and IP"}
-      icon={SyncIcon}
-      disabled={blocker !== null}
-      loading={busy}
-      onClick={async () => {
-        setBusy(true);
-        await onSync(rw);
-        setBusy(false);
-      }}
-    />
   );
 }
