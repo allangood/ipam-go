@@ -1,14 +1,27 @@
 import { useEffect, useState } from "react";
-import { Alert, Badge, Code, Group, Loader, Pagination, Select, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Alert, Badge, Code, Group, Modal, Pagination, Select, Stack, Text } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
-import { describeError } from "../api/client";
 import { PAGE_SIZE, useChanges } from "../api/hooks";
-import { SearchInput, SortTh } from "../components/TableTools";
+import type { Change } from "../api/types";
+import { DataList, type Column } from "../components/DataList";
+import { FilterBar } from "../components/FilterBar";
+import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
 import { formatTime } from "../lib/format";
 import { clampPage, pageCount, type ChangeFilter, type ChangeSortKey } from "../lib/pages";
+import { useScreen } from "../lib/screen";
 import { nextSort } from "../lib/table";
 
+const columns: Column<Change>[] = [
+  { key: "action", label: "Action", priority: "title", render: (c) => c.action },
+  { key: "time", label: "Time", priority: "always", render: (c) => formatTime(c.time) },
+  { key: "target", label: "Target", priority: "always", render: (c) => c.target },
+  { key: "result", label: "Result", priority: "always", render: (c) => <Badge color={c.result === "ok" ? "teal" : "red"}>{c.result === "ok" ? "OK" : "Error"}</Badge> },
+  { key: "message", label: "Message", priority: "wide", sortable: false, render: (c) => c.message },
+];
+
 export function ChangeLogPage() {
+  const phone = useScreen() === "phone";
+  const [open, setOpen] = useState<Change | null>(null);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debounced] = useDebouncedValue(search, 300);
@@ -31,68 +44,38 @@ export function ChangeLogPage() {
     setPage(1);
   };
 
-  if (changes.isPending) return <Loader />;
-  if (changes.isError) return <Alert color="red">{describeError(changes.error)}</Alert>;
   return (
     <Stack>
-      <Title order={3}>Change log</Title>
-      <Group>
-        <SearchInput placeholder="Search action, target, message, details…" value={search} onChange={setSearch} />
-        <Select
-          w={{ base: "100%", xs: 160 }}
-          aria-label="Result"
-          data={[
-            { value: "all", label: "All results" },
-            { value: "ok", label: "OK" },
-            { value: "error", label: "Errors" },
-          ]}
-          value={result || "all"}
-          onChange={(v) => {
-            setResult(v === "ok" || v === "error" ? v : "");
-            setPage(1);
-          }}
-          allowDeselect={false}
-        />
-        {filtered && <Text size="sm" c="dimmed">{changes.data.total} matching</Text>}
-        {changes.isFetching && <Loader size="xs" />}
-      </Group>
-      {changes.data.changes.length === 0 ? (
-        <Text c="dimmed">{filtered ? "No changes match." : "No changes yet."}</Text>
+      <PageHeader title="Change log" />
+      <FilterBar
+        search={search} onSearch={setSearch} placeholder="Search action, target, message, details…"
+        active={result ? 1 : 0} onClear={() => { setResult(""); setPage(1); }} count={filtered && changes.data ? `${changes.data.total} matching` : null}
+        sort={sort} onSort={(s) => { setSort(s); setPage(1); }}
+        sortOptions={columns.filter((c) => c.sortable !== false).map((c) => ({ value: c.key as ChangeSortKey, label: c.label }))}
+        filters={
+          <Select
+            w={{ base: "100%", sm: 160 }} aria-label="Result" value={result || "all"} allowDeselect={false}
+            data={[{ value: "all", label: "All results" }, { value: "ok", label: "OK" }, { value: "error", label: "Errors" }]}
+            onChange={(v) => { setResult(v === "ok" || v === "error" ? v : ""); setPage(1); }}
+          />
+        }
+      />
+      {changes.isPending ? <ListSkeleton /> : changes.isError ? <LoadError error={changes.error} onRetry={() => void changes.refetch()} /> : changes.data.changes.length === 0 ? (
+        <EmptyState message={filtered ? "No changes match." : "No changes yet."} />
       ) : (
-        <Table.ScrollContainer minWidth={720} type="native">
-          <Table striped>
-            <Table.Thead>
-              <Table.Tr>
-                <SortTh k="time" sort={sort} onSort={toggle}>Time</SortTh>
-                <SortTh k="action" sort={sort} onSort={toggle}>Action</SortTh>
-                <SortTh k="target" sort={sort} onSort={toggle}>Target</SortTh>
-                <SortTh k="result" sort={sort} onSort={toggle}>Result</SortTh>
-                <Table.Th>Message</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {changes.data.changes.map((c) => (
-                <Table.Tr key={c.id}>
-                  <Table.Td>{formatTime(c.time)}</Table.Td>
-                  <Table.Td>
-                    <Tooltip label={<Code block>{JSON.stringify(c.details, null, 2)}</Code>} multiline maw={480}>
-                      <Text size="sm" style={{ cursor: "help" }}>{c.action}</Text>
-                    </Tooltip>
-                  </Table.Td>
-                  <Table.Td>{c.target}</Table.Td>
-                  <Table.Td>
-                    <Badge color={c.result === "ok" ? "teal" : "red"} variant="light">{c.result}</Badge>
-                  </Table.Td>
-                  <Table.Td>{c.message}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <DataList label="Changes" rows={changes.data.changes} rowKey={(c) => String(c.id)} rowName={(c) => `${c.action} ${c.target}`} columns={columns} sort={sort} onSort={toggle} onOpen={setOpen} />
       )}
-      <Group justify="center">
-        <Pagination total={pages ?? 1} value={page} onChange={setPage} />
-      </Group>
+      {(pages ?? 1) > 1 && <Group justify="center"><Pagination total={pages!} value={page} onChange={setPage} siblings={phone ? 0 : 1} getControlProps={(c) => ({ "aria-label": `${c} page` })} /></Group>}
+      {open && (
+        <Modal opened onClose={() => setOpen(null)} title={<Text fw={650}>{open.action}</Text>} size="lg" fullScreen={phone} closeButtonProps={{ "aria-label": "Close" }}>
+          <Stack gap="sm">
+            <Text size="sm" className="wrap">{open.target}</Text>
+            <Text size="sm" c="dimmed">{formatTime(open.time)}</Text>
+            {open.message && <Alert color={open.result === "ok" ? "gray" : "red"}><span className="wrap">{open.message}</span></Alert>}
+            <Code block style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open.details, null, 2)}</Code>
+          </Stack>
+        </Modal>
+      )}
     </Stack>
   );
 }
