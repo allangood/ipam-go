@@ -4,8 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useKeaSubnets, useLeases, useReservations } from "../api/hooks";
 import type { Lease, MutationResult, Reservation } from "../api/types";
+import { AddLinkIcon, BookmarkAddIcon, DeleteIcon, DnsIcon, EditIcon, RestoreIcon } from "../components/icons";
 import { ReservationForm } from "../components/ReservationForm";
 import { RewriteForm } from "../components/RewriteForm";
+import { ActionsTh, RowAction, RowActions } from "../components/RowAction";
 import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
 import { suggestDnsName } from "../lib/dns";
 import {
@@ -85,7 +87,7 @@ function LeasesTab({ domain }: { domain: string }) {
                 <SortTh k="hostname" sort={sort} onSort={toggle}>Hostname</SortTh>
                 <SortTh k="subnet" sort={sort} onSort={toggle}>Subnet</SortTh>
                 <SortTh k="expires" sort={sort} onSort={toggle}>Expires</SortTh>
-                <Table.Th />
+                <ActionsTh />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -97,11 +99,13 @@ function LeasesTab({ domain }: { domain: string }) {
                   <Table.Td>{l.subnetId}</Table.Td>
                   <Table.Td>{formatTime(l.expires)}</Table.Td>
                   <Table.Td>
-                    {l.reserved ? (
-                      <Badge color="violet" variant="light">Reserved</Badge>
-                    ) : (
-                      <Button size="xs" onClick={() => setConvert(l)}>Convert to reserved</Button>
-                    )}
+                    <RowActions>
+                      {l.reserved ? (
+                        <Badge color="violet" variant="light" miw="max-content">Reserved</Badge>
+                      ) : (
+                        <RowAction label="Convert to reserved" icon={BookmarkAddIcon} onClick={() => setConvert(l)} />
+                      )}
+                    </RowActions>
                   </Table.Td>
                 </Table.Tr>
               ))}
@@ -212,7 +216,7 @@ function ReservationsTab({ domain }: { domain: string }) {
                 <SortTh k="ip" sort={sort} onSort={toggle}>IP</SortTh>
                 <SortTh k="hostname" sort={sort} onSort={toggle}>Hostname</SortTh>
                 <SortTh k="dns" sort={sort} onSort={toggle}>DNS name</SortTh>
-                <Table.Th />
+                <ActionsTh />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -231,21 +235,23 @@ function ReservationsTab({ domain }: { domain: string }) {
                   <Table.Td>
                     {r.readOnly ? (
                       <Tooltip label={`Identified by ${r.identifierType}, not a MAC address: change it in Kea directly`}>
-                        <Text size="xs" c="dimmed">read-only</Text>
+                        <Text size="xs" c="dimmed" ta="right">read-only</Text>
                       </Tooltip>
                     ) : (
-                      <Group gap="xs" justify="flex-end" wrap="nowrap">
+                      <RowActions>
                         {(!r.dnsName || r.dnsLinkBroken) && (
-                          <Button size="xs" variant="light" onClick={() => attachDns(r)}>
-                            {r.dnsLinkBroken ? "Recreate DNS" : "Add DNS"}
-                          </Button>
+                          <RowAction
+                            label={r.dnsLinkBroken ? "Recreate DNS" : "Add DNS"}
+                            icon={r.dnsLinkBroken ? RestoreIcon : AddLinkIcon}
+                            onClick={() => attachDns(r)}
+                          />
                         )}
                         {r.dnsName && !r.dnsLinkBroken && (
-                          <Button size="xs" variant="light" onClick={() => setEditingDns(r)}>Edit DNS</Button>
+                          <RowAction label="Edit DNS" icon={DnsIcon} onClick={() => setEditingDns(r)} />
                         )}
-                        <Button size="xs" variant="default" onClick={() => setEditing(r)}>Edit</Button>
-                        <Button size="xs" color="red" variant="light" onClick={() => remove(r)}>Delete</Button>
-                      </Group>
+                        <RowAction label="Edit" icon={EditIcon} onClick={() => setEditing(r)} />
+                        <RowAction label="Delete" icon={DeleteIcon} color="red" onClick={() => remove(r)} />
+                      </RowActions>
                     )}
                   </Table.Td>
                 </Table.Tr>

@@ -7,8 +7,10 @@ import type { IPEntry, MutationResult, Subnet } from "../api/types";
 import { suggestDnsName } from "../lib/dns";
 import { formatTime } from "../lib/format";
 import { notifyError, notifyOk, notifyWarn } from "../lib/notify";
+import { EditIcon } from "./icons";
 import { ReservationForm } from "./ReservationForm";
 import { RewriteForm } from "./RewriteForm";
+import { RowAction } from "./RowAction";
 import { StatusBadge } from "./StatusBadge";
 
 function Detail({ label, value }: { label: string; value: string }) {
@@ -87,9 +89,7 @@ export function HostPanel({ entry, subnet, domain, keaError, dnsError, onClose }
               <Text size="sm" c="dimmed">DNS name</Text>
               <Group gap="xs" wrap="nowrap">
                 <Text size="sm">{n}</Text>
-                <Button size="compact-xs" variant="subtle" aria-label={`Edit ${n}`} disabled={!!dnsError} onClick={() => setEditingName(n)}>
-                  Edit
-                </Button>
+                <RowAction label={`Edit ${n}`} icon={EditIcon} disabled={!!dnsError} onClick={() => setEditingName(n)} />
               </Group>
             </Group>
           ))

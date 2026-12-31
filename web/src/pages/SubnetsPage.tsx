@@ -4,6 +4,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useKeaSubnets, useSubnets } from "../api/hooks";
 import type { Subnet } from "../api/types";
+import { DeleteIcon, EditIcon, SettingsIcon } from "../components/icons";
+import { ActionsTh, RowAction, RowActions } from "../components/RowAction";
 import { SubnetSettingsModal } from "../components/SubnetSettingsModal";
 import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
 import { filterSubnets, subnetSort, type SubnetFilter, type SubnetKey } from "../lib/filters";
@@ -113,7 +115,7 @@ export function SubnetsPage() {
                 <SortTh k="name" sort={sort} onSort={toggle}>Name</SortTh>
                 <SortTh k="kea" sort={sort} onSort={toggle}>Kea subnet</SortTh>
                 <SortTh k="scan" sort={sort} onSort={toggle}>Scan</SortTh>
-                <Table.Th />
+                <ActionsTh />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -126,13 +128,13 @@ export function SubnetsPage() {
                     <Switch checked={s.scanEnabled} onChange={(e) => void update(s, { scanEnabled: e.currentTarget.checked })} />
                   </Table.Td>
                   <Table.Td>
-                    <Group gap="xs" justify="flex-end" wrap="nowrap">
+                    <RowActions>
                       {s.keaSubnetId !== null && (
-                        <Button size="xs" variant="default" onClick={() => setSettingsFor(s.keaSubnetId)}>DHCP settings</Button>
+                        <RowAction label="DHCP settings" icon={SettingsIcon} onClick={() => setSettingsFor(s.keaSubnetId)} />
                       )}
-                      <Button size="xs" variant="default" onClick={() => rename(s)}>Rename</Button>
-                      <Button size="xs" color="red" variant="light" onClick={() => remove(s)}>Remove</Button>
-                    </Group>
+                      <RowAction label="Rename" icon={EditIcon} onClick={() => rename(s)} />
+                      <RowAction label="Remove" icon={DeleteIcon} color="red" onClick={() => remove(s)} />
+                    </RowActions>
                   </Table.Td>
                 </Table.Tr>
               ))}

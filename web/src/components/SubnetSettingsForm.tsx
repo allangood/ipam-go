@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { Alert, Button, Code, Group, Select, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
+import { Alert, Box, Button, Code, Group, Select, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, describeError } from "../api/client";
 import type { OptionSetting, SubnetSettings } from "../api/types";
 import { withConfirm, type Ask } from "../lib/confirm";
 import { notifyOk } from "../lib/notify";
 import { checkForm, formatSeconds, splitSeconds, toForm, toInput, type OptionState, type PoolRow, type TimeUnit } from "../lib/subnetSettings";
+import { DeleteIcon } from "./icons";
+import { RowAction } from "./RowAction";
 
 interface Props {
   settings: SubnetSettings;
@@ -115,9 +117,9 @@ export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReloa
             <TextInput flex={1} label={`Pool ${i + 1} start`} value={p.start} disabled={readOnly} onChange={(e) => changePool(p.id, { start: e.currentTarget.value })} />
             <TextInput flex={1} label={`Pool ${i + 1} end`} value={p.end} disabled={readOnly} onChange={(e) => changePool(p.id, { end: e.currentTarget.value })} />
             {!readOnly && (
-              <Button color="red" variant="light" aria-label={`Remove pool ${i + 1}`} onClick={() => change({ pools: form.pools.filter((x) => x.id !== p.id) })}>
-                Remove
-              </Button>
+              <Box pb={4}>
+                <RowAction label={`Remove pool ${i + 1}`} icon={DeleteIcon} color="red" onClick={() => change({ pools: form.pools.filter((x) => x.id !== p.id) })} />
+              </Box>
             )}
           </Group>
         ))}
