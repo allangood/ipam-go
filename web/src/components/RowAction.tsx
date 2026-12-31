@@ -17,7 +17,7 @@ export function RowAction({ label, icon: Icon, onClick, tooltip = label, color =
   return (
     <Tooltip label={tooltip} multiline maw={300}>
       <span style={{ display: "inline-flex" }}>
-        <ActionIcon variant="subtle" size={28} color={color} aria-label={label} disabled={disabled} loading={loading} onClick={onClick}>
+        <ActionIcon variant="subtle" size={32} color={color} aria-label={label} disabled={disabled} loading={loading} onClick={onClick}>
           <Icon />
         </ActionIcon>
       </span>

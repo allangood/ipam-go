@@ -22,3 +22,6 @@ body { background: var(--app-bg); }
   /* A bigger area to tap around the small switch. */
   .mantine-Switch-track::before { content: ""; position: absolute; inset: -11px -4px; }
 }
+
+.bottom-nav.side { flex-direction: column; height: auto; padding-top: 8px; }
+.bottom-nav.side a { flex: none; height: 64px; }

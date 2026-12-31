@@ -8,7 +8,7 @@ import { cssVariables, theme } from "../theme";
 export function renderWithProviders(ui: ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
-    <MantineProvider theme={theme} cssVariablesResolver={cssVariables}>
+    <MantineProvider env="test" theme={theme} cssVariablesResolver={cssVariables}>
       <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
     </MantineProvider>,
   );
