@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"net/netip"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
 	"ipam/internal/kea"
+	"ipam/internal/scanner"
 )
 
 const (
@@ -295,4 +297,181 @@ func (d *subnetDoc) settings() (SubnetSettings, error) {
 		s.Pools = append(s.Pools, PoolSetting{Key: strOf(o["pool"]), Start: pools[i].Start.String(), End: pools[i].End.String()})
 	}
 	return s, nil
+}
+
+type OptionInput struct {
+	Custom bool     `json:"custom"`
+	Value  []string `json:"value"`
+}
+
+type SubnetSettingsInput struct {
+	ExpectedFingerprint string        `json:"expectedFingerprint"`
+	Pools               []PoolSetting `json:"pools"`
+	Gateway             OptionInput   `json:"gateway"`
+	DNSServers          OptionInput   `json:"dnsServers"`
+	DomainName          OptionInput   `json:"domainName"`
+	LeaseTime           int64         `json:"leaseTime"`
+	UseDefaultLeaseTime bool          `json:"useDefaultLeaseTime"`
+	Confirm             bool          `json:"confirm"`
+}
+
+// apply validates in and returns a changed copy. Parts the user didn't change stay exactly as Kea had them.
+func (d *subnetDoc) apply(in SubnetSettingsInput) (*subnetDoc, error) {
+	raw, err := json.Marshal(d.subnet)
+	if err != nil {
+		return nil, err
+	}
+	n := &subnetDoc{network: d.network, global: d.global}
+	if err := decodeJSON(raw, &n.subnet); err != nil {
+		return nil, err
+	}
+	if err := n.applyPools(in.Pools); err != nil {
+		return nil, err
+	}
+	for _, o := range []struct {
+		def optionDef
+		in  OptionInput
+	}{{optGateway, in.Gateway}, {optDNSServers, in.DNSServers}, {optDomainName, in.DomainName}} {
+		if err := n.applyOption(o.def, o.in); err != nil {
+			return nil, err
+		}
+	}
+	return n, n.applyLease(in)
+}
+
+func (d *subnetDoc) applyPools(in []PoolSetting) error {
+	prefix, err := d.prefix()
+	if err != nil {
+		return err
+	}
+	byKey := map[string]jsonObj{}
+	for _, p := range objList(d.subnet["pools"]) {
+		byKey[strOf(p["pool"])] = p
+	}
+	ranges := make([]kea.Pool, 0, len(in))
+	objs := make([]jsonObj, 0, len(in))
+	for _, p := range in {
+		var r kea.Pool
+		if r.Start, err = ParseIPv4(p.Start); err != nil {
+			return err
+		}
+		if r.End, err = ParseIPv4(p.End); err != nil {
+			return err
+		}
+		if !prefix.Contains(r.Start) || !prefix.Contains(r.End) {
+			return invalid("pool %s-%s is outside subnet %s", r.Start, r.End, prefix)
+		}
+		if r.End.Less(r.Start) {
+			return invalid("the start of pool %s-%s is after its end", r.Start, r.End)
+		}
+		obj, changed := jsonObj{}, true
+		if p.Key != "" {
+			old, ok := byKey[p.Key]
+			if !ok {
+				return invalid("pool %q is unknown or listed twice; reload and try again", p.Key)
+			}
+			delete(byKey, p.Key)
+			was, err := kea.ParsePool(p.Key)
+			if err != nil {
+				return err
+			}
+			obj, changed = old, was != r
+		}
+		if changed {
+			if prefix.Bits() <= 30 && (r.Start == prefix.Addr() || r.End == scanner.LastAddr(prefix)) {
+				return invalid("pool %s-%s includes the network or broadcast address of %s", r.Start, r.End, prefix)
+			}
+			obj["pool"] = r.Start.String() + "-" + r.End.String()
+		}
+		ranges = append(ranges, r)
+		objs = append(objs, obj)
+	}
+	sorted := slices.Clone(ranges)
+	slices.SortFunc(sorted, func(a, b kea.Pool) int { return a.Start.Compare(b.Start) })
+	for i := 1; i < len(sorted); i++ {
+		if a, b := sorted[i-1], sorted[i]; !a.End.Less(b.Start) {
+			return invalid("pools %s-%s and %s-%s overlap", a.Start, a.End, b.Start, b.End)
+		}
+	}
+	d.subnet["pools"] = toAnyList(objs)
+	return nil
+}
+
+func (o optionDef) clean(in []string) (string, error) {
+	var vals []string
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" {
+			vals = append(vals, v)
+		}
+	}
+	if len(vals) == 0 {
+		return "", invalid("enter a value for the %s, or use the inherited one", o.label)
+	}
+	if o == optDomainName {
+		name := strings.ToLower(vals[0])
+		if len(vals) > 1 || strings.HasPrefix(name, "*") {
+			return "", invalid("the domain name must be one name like lan or home.arpa")
+		}
+		return name, ValidateDNSName(name)
+	}
+	for i, v := range vals {
+		ip, err := ParseIPv4(v)
+		if err != nil {
+			return "", err
+		}
+		vals[i] = ip.String()
+	}
+	return strings.Join(vals, ", "), nil
+}
+
+func (d *subnetDoc) applyOption(o optionDef, in OptionInput) error {
+	cur := d.option(o)
+	if in.Custom == cur.Custom && (!in.Custom || slices.Equal(in.Value, cur.Value)) {
+		return nil
+	}
+	if cur.Locked {
+		return invalid("the %s of this subnet is set in a way this app cannot edit; change it in kea-dhcp4.conf", o.label)
+	}
+	all := objList(d.subnet["option-data"])
+	if !in.Custom {
+		d.subnet["option-data"] = toAnyList(slices.DeleteFunc(all, o.matches))
+		return nil
+	}
+	data, err := o.clean(in.Value)
+	if err != nil {
+		return err
+	}
+	if cur.Custom {
+		o.entries(d.subnet)[0]["data"] = data
+		return nil
+	}
+	d.subnet["option-data"] = toAnyList(append(all, jsonObj{
+		"code": numberOf(o.code), "name": o.name, "space": dhcp4OptionSpace, "data": data,
+	}))
+	return nil
+}
+
+func (d *subnetDoc) applyLease(in SubnetSettingsInput) error {
+	cur, next := d.lease(), leaseTimes{}
+	switch {
+	case in.UseDefaultLeaseTime:
+		next = d.defaults()
+	case in.LeaseTime == cur.value:
+		return nil
+	case in.LeaseTime < minLeaseSeconds || in.LeaseTime > maxLeaseSeconds:
+		return invalid("the lease time must be between 60 seconds and 365 days")
+	case cur.min == cur.value && cur.max == cur.value:
+		next = leaseTimes{in.LeaseTime, in.LeaseTime, in.LeaseTime}
+	case in.LeaseTime < cur.min || in.LeaseTime > cur.max:
+		return invalid("the lease time must be between this subnet's limits, %d and %d seconds", cur.min, cur.max)
+	default:
+		next = leaseTimes{in.LeaseTime, cur.min, cur.max}
+	}
+	if next == cur {
+		return nil
+	}
+	d.subnet["valid-lifetime"] = numberOf(next.value)
+	d.subnet["min-valid-lifetime"] = numberOf(next.min)
+	d.subnet["max-valid-lifetime"] = numberOf(next.max)
+	return nil
 }
