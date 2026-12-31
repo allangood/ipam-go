@@ -44,3 +44,18 @@ test("a DNS name is added from a form with a suggestion", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(calls).toEqual([{ url: `${url}/dns`, method: "POST", body: { dnsName: "nas.lan" } }]));
 });
+
+test("Add reservation is offered only once the list has loaded", async () => {
+  let fail = true;
+  vi.stubGlobal("fetch", vi.fn(async (u: string) => (u === "/api/reservations" && fail
+    ? new Response(JSON.stringify({ error: "Kea is down" }), { status: 503 })
+    : new Response(JSON.stringify(u === "/api/reservations" ? { reservations: [] } : []), { status: 200 }))));
+  renderWithProviders(<DhcpPage domain="lan" />);
+  await userEvent.click(screen.getByRole("tab", { name: "Reservations" }));
+  await screen.findByText(/Kea is down/);
+  expect(screen.queryByRole("button", { name: "Add reservation" })).not.toBeInTheDocument();
+  fail = false;
+  await userEvent.click(screen.getByRole("button", { name: /retry/i }));
+  await userEvent.click(await screen.findByRole("button", { name: "Add reservation" }));
+  expect(await screen.findByRole("dialog", { name: "Add reservation" })).toBeInTheDocument();
+});

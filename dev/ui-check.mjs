@@ -16,6 +16,9 @@ async function check(page, name) {
     const out = [];
     if (document.documentElement.scrollWidth > innerWidth) out.push("page is wider than the screen");
     for (const l of document.querySelectorAll("[data-list]")) if (l.scrollWidth > l.clientWidth + 1) out.push("list is wider than its box");
+    for (const d of document.querySelectorAll("[role=dialog], [role=dialog] *")) {
+      if (d.textContent && d.clientWidth && d.scrollWidth > d.clientWidth + 1 && getComputedStyle(d).overflowX !== "visible") out.push(`text runs out of the window: ${d.textContent.slice(0, 60)}`);
+    }
     const sheet = document.querySelector(".sheet");
     if (sheet && sheet.clientHeight > innerHeight * 0.86) out.push("the filter sheet covers the page");
     if (phone) {
@@ -74,7 +77,15 @@ async function run(browser, session, size, scheme) {
   if (phone) {
     await page.getByRole("button", { name: /^Actions for/ }).first().click();
     await check(page, id("menu"));
-    await page.keyboard.press("Escape");
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+  } else {
+    await page.getByRole("button", { name: "Delete", exact: true }).first().click();
+  }
+  // The first name is a very long one in the sample data.
+  await page.getByRole("button", { name: "Cancel" }).waitFor();
+  await check(page, id("confirm-dns"));
+  await page.keyboard.press("Escape");
+  if (phone) {
     await page.getByRole("button", { name: "Filters" }).click();
     await check(page, id("filters"));
   }

@@ -32,11 +32,10 @@ function SubnetSelect({ ids, value, onChange }: { ids: number[]; value: number |
 
 export function DhcpPage({ domain }: { domain: string }) {
   const [tab, setTab] = useState<string | null>("leases");
-  const [adding, setAdding] = useState(false);
   return (
     <Stack>
       <PageHeader title="DHCP">
-        {tab === "reservations" && <Button leftSection={<AddIcon />} onClick={() => setAdding(true)}>Add reservation</Button>}
+        {tab === "reservations" && <AddReservation domain={domain} />}
       </PageHeader>
       <Tabs value={tab} onChange={setTab} keepMounted={false}>
         <Tabs.List>
@@ -44,9 +43,27 @@ export function DhcpPage({ domain }: { domain: string }) {
           <Tabs.Tab value="reservations">Reservations</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="leases" pt="md"><LeasesTab domain={domain} /></Tabs.Panel>
-        <Tabs.Panel value="reservations" pt="md"><ReservationsTab domain={domain} adding={adding} onAdded={() => setAdding(false)} /></Tabs.Panel>
+        <Tabs.Panel value="reservations" pt="md"><ReservationsTab domain={domain} /></Tabs.Panel>
       </Tabs>
     </Stack>
+  );
+}
+
+/** The button and its form. The button is there only when the list has loaded, like on the DNS page. */
+function AddReservation({ domain }: { domain: string }) {
+  const list = useReservations();
+  const keaSubnets = useKeaSubnets();
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <>
+      {list.isSuccess && <Button leftSection={<AddIcon />} onClick={() => setOpen(true)}>Add reservation</Button>}
+      {open && (
+        <FormModal title="Add reservation" onClose={close}>
+          <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} onDone={close} onCancel={close} />
+        </FormModal>
+      )}
+    </>
   );
 }
 
@@ -120,7 +137,7 @@ const reservationColumns: Column<Reservation>[] = [
   { key: "subnet", label: "Subnet", priority: "wide", render: (r) => r.subnetId },
 ];
 
-function ReservationsTab({ domain, adding, onAdded }: { domain: string; adding: boolean; onAdded: () => void }) {
+function ReservationsTab({ domain }: { domain: string }) {
   const list = useReservations();
   const keaSubnets = useKeaSubnets();
   const remove = useDeleteReservation();
@@ -180,11 +197,6 @@ function ReservationsTab({ domain, adding, onAdded }: { domain: string; adding: 
             />
           )}
         </>
-      )}
-      {adding && (
-        <FormModal title="Add reservation" onClose={onAdded}>
-          <ReservationForm keaSubnets={keaSubnets.data ?? []} domain={domain} onDone={onAdded} onCancel={onAdded} />
-        </FormModal>
       )}
       {editing && (
         <FormModal title="Edit reservation" onClose={() => setEditing(null)}>

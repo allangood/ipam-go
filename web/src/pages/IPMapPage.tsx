@@ -99,7 +99,7 @@ export function IPMapPage({ domain }: { domain: string }) {
         }
       />
       {map.isError ? <LoadError error={map.error} onRetry={() => void map.refetch()} /> : !m ? <ListSkeleton /> : entries.length === 0 && free.length > 0 ? (
-        <EmptyState message={search.trim() ? "Only free addresses match, and they are hidden." : statuses.length ? "No addresses match." : "No addresses in use yet."}>{freeButton}</EmptyState>
+        <EmptyState message={statuses.length ? "No addresses in use match these filters." : search.trim() ? "Only free addresses match, and they are hidden." : "No addresses in use yet."}>{freeButton}</EmptyState>
       ) : (
         <>
           {freeButton && <Group>{freeButton}</Group>}

@@ -38,3 +38,13 @@ test("a change opens its full message and details", async () => {
   expect(dialog).toHaveTextContent("timed out");
   expect(dialog).toHaveTextContent('"answer": "10.0.0.5"');
 });
+
+test("the details say in words that a change failed, even without a message", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+    changes: [{ id: 1, time: "2026-12-29T10:00:00Z", action: "dns.add", target: "nas.lan", details: {}, result: "error", message: "" }],
+    total: 1,
+  }), { status: 200 })));
+  renderWithProviders(<ChangeLogPage />);
+  await userEvent.click(await screen.findByText("nas.lan"));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Error");
+});

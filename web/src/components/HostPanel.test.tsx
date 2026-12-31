@@ -95,3 +95,19 @@ test("Escape closes the question, not the panel below it", async () => {
   expect(onClose).not.toHaveBeenCalled();
   expect(calls.some((c) => c.method === "DELETE")).toBe(false);
 });
+
+test("a reservation can't be deleted while its DNS name is unknown", async () => {
+  let fail = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url !== "/api/reservations") return new Response("[]", { status: 200 });
+    return fail
+      ? new Response(JSON.stringify({ error: "Kea timed out" }), { status: 503 })
+      : new Response(JSON.stringify({ reservations: [{ subnetId: 1, hwAddress: "aa:bb:cc:00:01:51", ipAddress: "192.168.1.9", dnsName: "tv.lan", dnsLinkBroken: false }] }), { status: 200 });
+  }));
+  renderWithProviders(<HostPanel entry={reserved} subnet={subnet} domain="lan" onClose={() => {}} />);
+  expect(await screen.findByText(/Reservations can't be loaded.*Kea timed out/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Delete reservation" })).toBeDisabled();
+  fail = false;
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Delete reservation" })).toBeEnabled());
+});

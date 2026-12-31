@@ -6,16 +6,19 @@ import type { Change } from "../api/types";
 import { DataList, type Column } from "../components/DataList";
 import { FilterBar } from "../components/FilterBar";
 import { EmptyState, ListSkeleton, LoadError, PageHeader } from "../components/PageParts";
+import { ReturnFocus } from "../components/ReturnFocus";
 import { formatTime } from "../lib/format";
 import { clampPage, pageCount, type ChangeFilter, type ChangeSortKey } from "../lib/pages";
 import { useScreen } from "../lib/screen";
 import { nextSort } from "../lib/table";
 
+const resultBadge = (c: Change) => <Badge color={c.result === "ok" ? "teal" : "red"}>{c.result === "ok" ? "OK" : "Error"}</Badge>;
+
 const columns: Column<Change>[] = [
   { key: "action", label: "Action", priority: "title", render: (c) => <span className="nowrap">{c.action}</span> },
   { key: "time", label: "Time", priority: "always", render: (c) => formatTime(c.time) },
   { key: "target", label: "Target", priority: "always", render: (c) => c.target },
-  { key: "result", label: "Result", priority: "always", render: (c) => <Badge color={c.result === "ok" ? "teal" : "red"}>{c.result === "ok" ? "OK" : "Error"}</Badge> },
+  { key: "result", label: "Result", priority: "always", render: resultBadge },
   { key: "message", label: "Message", priority: "wide", sortable: false, render: (c) => c.message },
 ];
 
@@ -67,14 +70,17 @@ export function ChangeLogPage() {
       )}
       {(pages ?? 1) > 1 && <Group justify="center"><Pagination total={pages!} value={page} onChange={setPage} siblings={phone ? 0 : 1} getControlProps={(c) => ({ "aria-label": `${c} page` })} /></Group>}
       {open && (
-        <Modal opened onClose={() => setOpen(null)} title={<Text fw={650}>{open.action}</Text>} size="lg" fullScreen={phone} closeButtonProps={{ "aria-label": "Close" }}>
-          <Stack gap="sm">
-            <Text size="sm" className="wrap">{open.target}</Text>
-            <Text size="sm" c="dimmed">{formatTime(open.time)}</Text>
-            {open.message && <Alert color={open.result === "ok" ? "gray" : "red"}><span className="wrap">{open.message}</span></Alert>}
-            <Code block style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open.details, null, 2)}</Code>
-          </Stack>
-        </Modal>
+        <>
+          <ReturnFocus />
+          <Modal opened onClose={() => setOpen(null)} title={<Text fw={650}>{open.action}</Text>} size="lg" fullScreen={phone} closeButtonProps={{ "aria-label": "Close" }}>
+            <Stack gap="sm">
+              <Text size="sm" className="wrap">{open.target}</Text>
+              <Group gap="xs">{resultBadge(open)}<Text size="sm" c="dimmed">{formatTime(open.time)}</Text></Group>
+              {open.message && <Alert color={open.result === "ok" ? "gray" : "red"}><span className="wrap">{open.message}</span></Alert>}
+              <Code block style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open.details, null, 2)}</Code>
+            </Stack>
+          </Modal>
+        </>
       )}
     </Stack>
   );
