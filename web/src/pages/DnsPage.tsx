@@ -4,7 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import { useDNS } from "../api/hooks";
 import type { ClientSyncResult, DNSLink, RewriteView } from "../api/types";
+import { DeleteIcon, EditIcon, SyncIcon } from "../components/icons";
 import { RewriteForm } from "../components/RewriteForm";
+import { ActionsTh, RowAction, RowActions } from "../components/RowAction";
 import { FilterCount, SearchInput, SortTh, useSort } from "../components/TableTools";
 import { clientSyncBlocker } from "../lib/dns";
 import { filterRewrites, rewriteSort, type RewriteFilter, type RewriteKey } from "../lib/filters";
@@ -113,7 +115,7 @@ export function DnsPage({ domain }: { domain: string }) {
                 <SortTh k="domain" sort={sort} onSort={toggle}>Domain</SortTh>
                 <SortTh k="answer" sort={sort} onSort={toggle}>Answer</SortTh>
                 <SortTh k="link" sort={sort} onSort={toggle}>Linked to</SortTh>
-                <Table.Th />
+                <ActionsTh />
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -136,11 +138,11 @@ export function DnsPage({ domain }: { domain: string }) {
                     )}
                   </Table.Td>
                   <Table.Td>
-                    <Group gap="xs" justify="flex-end" wrap="nowrap">
-                      <SyncClientButton rw={rw} onSync={syncClient} />
-                      <Button size="xs" variant="default" onClick={() => setEditing(rw)}>Edit</Button>
-                      <Button size="xs" color="red" variant="light" onClick={() => remove(rw)}>Delete</Button>
-                    </Group>
+                    <RowActions>
+                      <SyncClientAction rw={rw} onSync={syncClient} />
+                      <RowAction label="Edit" icon={EditIcon} onClick={() => setEditing(rw)} />
+                      <RowAction label="Delete" icon={DeleteIcon} color="red" onClick={() => remove(rw)} />
+                    </RowActions>
                   </Table.Td>
                 </Table.Tr>
               ))}
@@ -158,13 +160,14 @@ export function DnsPage({ domain }: { domain: string }) {
   );
 }
 
-function SyncClientButton({ rw, onSync }: { rw: RewriteView; onSync: (rw: RewriteView) => Promise<void> }) {
+function SyncClientAction({ rw, onSync }: { rw: RewriteView; onSync: (rw: RewriteView) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const blocker = clientSyncBlocker(rw);
-  const button = (
-    <Button
-      size="xs"
-      variant="default"
+  return (
+    <RowAction
+      label="Sync client"
+      tooltip={blocker ?? "Sync client: create or update the AdGuard client with this name and IP"}
+      icon={SyncIcon}
       disabled={blocker !== null}
       loading={busy}
       onClick={async () => {
@@ -172,12 +175,6 @@ function SyncClientButton({ rw, onSync }: { rw: RewriteView; onSync: (rw: Rewrit
         await onSync(rw);
         setBusy(false);
       }}
-    >
-      Sync client
-    </Button>
+    />
   );
-  if (blocker) {
-    return <Tooltip label={blocker}><span>{button}</span></Tooltip>;
-  }
-  return <Tooltip label="Create or update the AdGuard client with this name and IP">{button}</Tooltip>;
 }

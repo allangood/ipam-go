@@ -5,6 +5,8 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { NavLink as RouterNavLink, useLocation } from "react-router";
 import { api } from "../api/client";
 import { qk } from "../api/hooks";
+import { RefreshIcon } from "./icons";
+import { RowAction } from "./RowAction";
 import { StatusDots } from "./StatusDots";
 
 const LINKS: [string, string][] = [
@@ -37,9 +39,7 @@ export function Layout({ user, children }: { user: string; children: ReactNode }
           </Group>
           <Group gap="sm" wrap="nowrap">
             <StatusDots />
-            <Button size="xs" variant="default" loading={fetching} onClick={() => void qc.invalidateQueries()}>
-              Refresh
-            </Button>
+            <RowAction label="Refresh" icon={RefreshIcon} loading={fetching} onClick={() => void qc.invalidateQueries()} />
             <Text size="sm" c="dimmed" visibleFrom="sm">{user}</Text>
             <Button size="xs" variant="default" onClick={signOut} visibleFrom="sm">Sign out</Button>
           </Group>

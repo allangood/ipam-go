@@ -21,6 +21,9 @@ test("Refresh re-fetches the data on screen", async () => {
     </MemoryRouter>,
   );
   await waitFor(() => expect(urls.filter((u) => u === "/api/status")).toHaveLength(1));
-  await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  const refresh = screen.getByRole("button", { name: "Refresh" });
+  expect(refresh).toHaveTextContent(""); // an icon, not a text button
+  await waitFor(() => expect(refresh).toBeEnabled());
+  await userEvent.click(refresh);
   await waitFor(() => expect(urls.filter((u) => u === "/api/status")).toHaveLength(2));
 });
