@@ -19,7 +19,7 @@ import (
 	"ipam/internal/store"
 )
 
-type stubKea struct{ gotHW string }
+type stubKea struct{ gotHW, config string }
 
 func (k *stubKea) Leases(context.Context) ([]kea.Lease, error)                    { return nil, nil }
 func (k *stubKea) Reservations(context.Context, int64) ([]kea.Reservation, error) { return nil, nil }
@@ -31,11 +31,15 @@ func (k *stubKea) AddReservation(context.Context, kea.Reservation) error    { re
 func (k *stubKea) UpdateReservation(context.Context, kea.Reservation) error { return nil }
 func (k *stubKea) DeleteReservation(context.Context, int64, string) error   { return nil }
 func (k *stubKea) ConfigGet(context.Context) (json.RawMessage, error) {
+	if k.config != "" {
+		return json.RawMessage(k.config), nil
+	}
 	return json.RawMessage(`{}`), nil
 }
-func (k *stubKea) ConfigWrite(context.Context) error             { return nil }
-func (k *stubKea) Subnets(context.Context) ([]kea.Subnet, error) { return nil, nil }
-func (k *stubKea) Version(context.Context) (string, error)       { return "3.2.1", nil }
+func (k *stubKea) SubnetUpdate(context.Context, json.RawMessage) error { return nil }
+func (k *stubKea) ConfigWrite(context.Context) error                   { return nil }
+func (k *stubKea) Subnets(context.Context) ([]kea.Subnet, error)       { return nil, nil }
+func (k *stubKea) Version(context.Context) (string, error)             { return "3.2.1", nil }
 
 type stubDNS struct{}
 

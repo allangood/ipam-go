@@ -58,7 +58,7 @@ func parseSubnets(cfg json.RawMessage) ([]Subnet, error) {
 	for _, r := range raws {
 		s := Subnet{ID: r.ID, CIDR: r.Subnet, Pools: []Pool{}}
 		for _, p := range r.Pools {
-			pool, err := parsePool(p.Pool)
+			pool, err := ParsePool(p.Pool)
 			if err != nil {
 				return nil, fmt.Errorf("kea subnet %d: %w", r.ID, err)
 			}
@@ -69,8 +69,8 @@ func parseSubnets(cfg json.RawMessage) ([]Subnet, error) {
 	return subs, nil
 }
 
-// parsePool accepts "a-b", "a - b" and CIDR notation.
-func parsePool(s string) (Pool, error) {
+// ParsePool accepts "a-b", "a - b" and CIDR notation.
+func ParsePool(s string) (Pool, error) {
 	s = strings.TrimSpace(s)
 	if strings.Contains(s, "/") {
 		p, err := netip.ParsePrefix(s)

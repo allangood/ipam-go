@@ -24,6 +24,7 @@ type Kea interface {
 	DeleteReservation(ctx context.Context, subnetID int64, hw string) error
 	ConfigGet(ctx context.Context) (json.RawMessage, error)
 	ConfigWrite(ctx context.Context) error
+	SubnetUpdate(ctx context.Context, subnet json.RawMessage) error
 	Subnets(ctx context.Context) ([]kea.Subnet, error)
 	Version(ctx context.Context) (string, error)
 }
