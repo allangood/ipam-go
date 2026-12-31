@@ -38,6 +38,8 @@ func New(inv *inventory.Service, a *auth.Auth, static fs.FS) http.Handler {
 			r.Get("/subnets/{id}/ipmap", s.ipMap)
 			r.Post("/subnets/{id}/scan", s.scan)
 			r.Get("/kea/subnets", s.keaSubnets)
+			r.Get("/kea/subnets/{id}/settings", s.subnetSettings)
+			r.Put("/kea/subnets/{id}/settings", s.updateSubnetSettings)
 			r.Put("/hosts/{ip}", s.setHostNote)
 			r.Get("/leases", s.leases)
 			r.Get("/reservations", s.listReservations)
