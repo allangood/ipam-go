@@ -52,9 +52,9 @@ test("a lease row offers reserving as an icon", async () => {
 test("reservation rows offer the DNS action that fits their link", async () => {
   renderWithProviders(<DhcpPage domain="lan" />);
   await userEvent.click(screen.getByRole("tab", { name: "Reservations" }));
-  expect(await iconActions("10.0.1.10")).toEqual(["Add DNS", "Edit", "Delete"]);
-  expect(await iconActions("10.0.1.11")).toEqual(["Edit DNS", "Edit", "Delete"]);
-  expect(await iconActions("10.0.1.12")).toEqual(["Recreate DNS", "Edit", "Delete"]);
+  expect(await iconActions("10.0.1.10")).toEqual(["Add DNS name", "Edit", "Delete"]);
+  expect(await iconActions("10.0.1.11")).toEqual(["Edit DNS name", "Edit", "Delete"]);
+  expect(await iconActions("10.0.1.12")).toEqual(["Recreate DNS name", "Edit", "Delete"]);
 });
 
 test("only subnets linked to Kea offer DHCP settings", async () => {
