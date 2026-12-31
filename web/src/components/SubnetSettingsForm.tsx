@@ -6,6 +6,7 @@ import type { OptionSetting, SubnetSettings } from "../api/types";
 import { withConfirm, type Ask } from "../lib/confirm";
 import { notifyOk } from "../lib/notify";
 import { checkForm, formatSeconds, splitSeconds, toForm, toInput, type OptionState, type PoolRow, type TimeUnit } from "../lib/subnetSettings";
+import { FormActions, useFormBusy } from "./FormModal";
 import { DeleteIcon } from "./icons";
 import { RowAction } from "./RowAction";
 
@@ -14,8 +15,6 @@ interface Props {
   onDone: () => void;
   onCancel: () => void;
   onReload: () => void;
-  busy: boolean;
-  onBusy: (busy: boolean) => void;
   ask?: Ask;
 }
 
@@ -55,12 +54,13 @@ function OptionField({ label, customLabel, hint, loaded, state, disabled, onChan
   );
 }
 
-export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReload, busy, onBusy, ask }: Props) {
+export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReload, ask }: Props) {
   const qc = useQueryClient();
   // Keep what the form was opened with: a background refetch must not bring in a newer fingerprint.
   const [settings] = useState(loaded);
   const [form, setForm] = useState(() => toForm(settings));
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useFormBusy();
   const [conflict, setConflict] = useState(false);
   const readOnly = !settings.editable;
   const { min, max, default: serverDefault } = settings.leaseTime;
@@ -82,7 +82,7 @@ export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReloa
     setError(problem);
     setConflict(false);
     if (problem) return;
-    onBusy(true);
+    setBusy(true);
     try {
       const saved = await withConfirm(
         (confirm) => api<SubnetSettings>("PUT", `/kea/subnets/${settings.id}/settings`, toInput(form, settings, confirm)),
@@ -96,7 +96,7 @@ export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReloa
       setError(describeError(err));
       setConflict(err instanceof ApiError && err.status === 409);
     } finally {
-      onBusy(false);
+      setBusy(false);
     }
   }
 
@@ -118,7 +118,7 @@ export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReloa
             <TextInput flex={1} label={`Pool ${i + 1} end`} value={p.end} disabled={readOnly} onChange={(e) => changePool(p.id, { end: e.currentTarget.value })} />
             {!readOnly && (
               <Box pb={4}>
-                <RowAction label={`Remove pool ${i + 1}`} icon={DeleteIcon} color="red" onClick={() => change({ pools: form.pools.filter((x) => x.id !== p.id) })} />
+                <RowAction label={`Delete pool ${i + 1}`} icon={DeleteIcon} color="red" onClick={() => change({ pools: form.pools.filter((x) => x.id !== p.id) })} />
               </Box>
             )}
           </Group>
@@ -160,10 +160,9 @@ export function SubnetSettingsForm({ settings: loaded, onDone, onCancel, onReloa
             {conflict && <Button mt="xs" size="xs" variant="light" onClick={onReload}>Reload current settings</Button>}
           </Alert>
         )}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel} disabled={busy}>{readOnly ? "Close" : "Cancel"}</Button>
-          {!readOnly && <Button type="submit" loading={busy}>Save</Button>}
-        </Group>
+        {readOnly
+          ? <Group justify="flex-end"><Button variant="default" onClick={onCancel}>Close</Button></Group>
+          : <FormActions submit="Save" onCancel={onCancel} busy={busy} />}
       </Stack>
     </form>
   );

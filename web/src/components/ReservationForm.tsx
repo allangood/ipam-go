@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Alert, Button, Checkbox, Group, Select, Stack, Text, TextInput } from "@mantine/core";
+import { Alert, Button, Checkbox, Select, Stack, Text, TextInput } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, describeError } from "../api/client";
 import type { KeaSubnet, MutationResult, Reservation } from "../api/types";
 import { withConfirm, type Ask } from "../lib/confirm";
 import { suggestDnsName } from "../lib/dns";
 import { hideNotification, notifyError, notifyOk, notifyWarn } from "../lib/notify";
+import { FormActions, useFormBusy } from "./FormModal";
 
 export interface ReservationInitial {
   subnetId?: number;
@@ -36,7 +37,7 @@ export function ReservationForm({ keaSubnets, domain, initial, edit, onDone, onC
   const [dnsTouched, setDnsTouched] = useState(false);
   const [updateDns, setUpdateDns] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useFormBusy();
 
   useEffect(() => {
     if (subnetId === null && keaSubnets.length > 0) setSubnetId(String(keaSubnets[0].id));
@@ -149,10 +150,7 @@ export function ReservationForm({ keaSubnets, domain, initial, edit, onDone, onC
           />
         )}
         {error && <Alert color="red">{error}</Alert>}
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onCancel}>Cancel</Button>
-          <Button type="submit" loading={busy}>{edit ? "Save" : "Reserve"}</Button>
-        </Group>
+        <FormActions submit={edit ? "Save" : "Reserve"} onCancel={onCancel} busy={busy} />
       </Stack>
     </form>
   );

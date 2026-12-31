@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import { render } from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ConfirmHost } from "../components/ConfirmHost";
 import { MEDIUM_QUERY, PHONE_QUERY, type Screen } from "../lib/screen";
 import { cssVariables, theme } from "../theme";
 
@@ -10,6 +11,7 @@ export function renderWithProviders(ui: ReactElement) {
   return render(
     <MantineProvider env="test" theme={theme} cssVariablesResolver={cssVariables}>
       <QueryClientProvider client={qc}>{ui}</QueryClientProvider>
+      <ConfirmHost />
     </MantineProvider>,
   );
 }
